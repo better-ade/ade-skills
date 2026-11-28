@@ -23,7 +23,7 @@ at [ade.ardata.tech](https://ade.ardata.tech/).
 | `orgo` | Orgo's own hosted MCP server for cloud computers; the owner signs in through `/mcp` and chooses the workspace; a hook asks before any tool not on its read list, says when a computer will be billed by the hour, and shows a command before it runs. Also: install ADE on an Orgo computer: ask your main agent |
 | `google-drive` | The claude.ai Google Drive connector you already have, no server of its own: search and read files; with the guard on, creating, updating, copying, sharing, trashing and requesting access ask each time |
 | `desktop` | Run and drive one desktop app for a test or an automation with `desk`: launch, read its window, click, key, type, capture that window as proof, stop; only the app it launched, every command asks |
-| `guard` | The connector recipes (`plugins/guard/connectors/<service>.json`) that the guard reads, and that `ade connect` is to read (ade-cli story A16, not built yet); and the guard's hook over their tools and `gh` and `git` (story K6; docs/connectors.md, "The guard (K6)") |
+| `guard` | The connector recipes (`plugins/guard/connectors/<service>.json`) that the guard reads, and that `ade connect` reads (ade-cli story A16); and the guard's hook over their tools and `gh` and `git` (story K6; docs/connectors.md, "The guard (K6)") |
 
 ## Install
 
@@ -44,8 +44,9 @@ at [ade.ardata.tech](https://ade.ardata.tech/).
 ```
 
 Or, in a project, `ade skills add <plugin>` ([ade-cli](https://github.com/better-ade/ade-cli)) adds the marketplace
-once and installs the plugin at project scope. ade 0.2.8 checks the name against this repo at its pin, v0.1.0 (`git`
-and `browser`); for the others: `ADE_SKILLS_REF=v0.10.0 ade skills add notes`.
+once and installs the plugin at project scope. It checks the name against this repo at the tag it pins (ade 0.2.18: v0.11.0,
+which has every plugin above but `desktop`; a newer ade pins a newer tag). For a plugin the pin lacks, name a tag that has it:
+`ADE_SKILLS_REF=<tag> ade skills add desktop`, such as v0.12.1, the latest release.
 
 The connector plugins (`clickup`, `jira`, `linear`, `orgo`) hold no credential: each owner signs in themselves through
 `/mcp`. [docs/connectors.md](docs/connectors.md) gives each server's address, sign-in, sign-out, revocation and reach.
