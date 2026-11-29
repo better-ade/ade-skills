@@ -65,7 +65,7 @@ else:
         perm = json.loads(blocks[0]).get("permissions", {})
         rules = {
             "allow": ["Bash(ade status*)", "Bash(ade doctor*)", "Bash(ade agent list*)"],
-            "ask": ["Bash(ade work*)", "Bash(ade dispatch*)", "Bash(ade chat*)", "Bash(ade notify*)", "Bash(ade agent add*)", "Bash(ade skills add*)"],
+            "ask": ["Bash(ade work*)", "Bash(ade dispatch*)", "Bash(ade chat*)", "Bash(ade notify*)", "Bash(ade agent add*)", "Bash(ade skills add*)", "Bash(ade shot*)"],
             "deny": ["Bash(*--dangerously-skip-permissions*)"],
         }
         for k, rs in rules.items():
@@ -73,8 +73,21 @@ else:
                 if r not in perm.get(k, []): bad.append(f"{P}/README.md: permissions.{k} lacks {r}")
         for k in ("allow",):
             for r in perm.get(k, []):
-                if any(w in r for w in ("work", "dispatch", "chat", "notify", "agent add", "skills add")): bad.append(f"{P}/README.md: {r} must not be allowed")
+                if any(w in r for w in ("work", "dispatch", "chat", "notify", "agent add", "skills add", "shot")): bad.append(f"{P}/README.md: {r} must not be allowed")
     except ValueError as e: bad.append(f"{P}/README.md: permission block is not valid JSON ({e})")
+
+# K11 AC1 + AC2: the shot skill: when to take a screenshot as proof, and what asks first.
+sh = read(f"{P}/skills/shot/SKILL.md")
+if sh:
+    if not sh.startswith("---\nname: shot\n"): bad.append(f"{P}/skills/shot/SKILL.md: front matter name is not shot")
+    desc = re.search(r"^description: (.*)$", sh, re.M)
+    if not desc or "screenshot" not in desc.group(1).lower(): bad.append(f"{P}/skills/shot/SKILL.md: description does not say screenshot")
+    for c in ("ade shot url", "ade shot screen", "ade shot agent"):
+        if c not in sh: bad.append(f"{P}/skills/shot/SKILL.md: does not name {c}")
+    sask = section(sh, "Ask first").lower()
+    if "whole screen" not in sask: bad.append(f"{P}/skills/shot/SKILL.md: '## Ask first' does not name the whole screen")
+    if "--tg" not in sask or "telegram" not in sask: bad.append(f"{P}/skills/shot/SKILL.md: '## Ask first' does not name --tg (Telegram)")
+    if not re.search(r"--yes-screen[^.\n]*only after|only after[^.\n]*--yes-screen", sask): bad.append(f"{P}/skills/shot/SKILL.md: '## Ask first' does not say --yes-screen comes only after the user's yes")
 
 # AC5: marketplace lists ade; VERSION has a CHANGELOG entry.
 m = json.load(open(".claude-plugin/marketplace.json"))
@@ -83,6 +96,9 @@ v = open("VERSION").read().strip()
 if f"\n## {v}\n" not in open("CHANGELOG.md").read(): bad.append(f"CHANGELOG.md has no '## {v}' entry")
 if v == "0.1.0": bad.append("VERSION still 0.1.0: the ade release is not recorded")
 if "`ade` plugin" not in open("CHANGELOG.md").read(): bad.append("CHANGELOG.md does not record the ade plugin release")
+# K11 AC4: the ade plugin release that carries the shot skill
+if json.load(open(f"{P}/.claude-plugin/plugin.json")).get("version") == "0.1.0": bad.append(f"{P}: plugin version still 0.1.0 (the shot skill is not released)")
+if "`shot`" not in open("CHANGELOG.md").read().split("\n## ")[1]: bad.append("CHANGELOG.md: the latest entry does not record the shot skill")
 
 print("\n".join("FAIL: " + b for b in bad)) if bad else None
 sys.exit(1 if bad else 0)
