@@ -14,7 +14,7 @@ at [ade.ardata.tech](https://ade.ardata.tech/).
 |---|---|
 | `git` | Branch, commit and PR conventions: commit as the user, no AI attribution, verify before pushing, ask before push or merge |
 | `browser` | Claude in Chrome for signed-in tools, Playwright MCP (headless, isolated) for public pages and tests; read-only by default |
-| `ade` | Slash commands for the `ade` CLI (status, work, dispatch, notify, specialists, plugins); risky ones ask the owner |
+| `ade` | Slash commands for the `ade` CLI (status, work, dispatch, notify, specialists, plugins) and the `shot` skill (screenshots as proof); risky ones ask the owner |
 | `notes` | Meeting notes, summaries, action items, digests and captures in the named hub folder, each point with its source |
 | `fde` | Forward deployed engineering documents (discovery, proposal, SOW, change request, design doc, workflow, status report, handover) from the customer's constraints; prices, dates and terms left blank |
 | `clickup` | ClickUp's own hosted MCP server; the owner signs in through `/mcp`; a hook asks before any tool not on its read list |

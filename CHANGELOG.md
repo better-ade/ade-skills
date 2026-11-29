@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.11.0
+
+- `ade` plugin 0.2.0 (K11): a `shot` skill, so agents take screenshots as proof with `ade shot` (ade-cli A20): a page
+  or a local build through the hub's headless Chromium, a focus agent's tab with keys hidden, or the whole screen. The
+  whole screen and `--tg` (send to Telegram) ask first; `--yes-screen` only after the user's yes. The README's
+  permission block asks for `Bash(ade shot*)`. The `ade` plugin is the one `ade claude` enables in every hub, so the
+  skill is on by default. Unchanged: the connector plugins `clickup`, `jira`, `linear` and `google-drive`, and the
+  `guard` plugin with its recipes (ready `clickup`, `jira`, `linear` and `google-drive`; held `github`, `gmail`,
+  `slack`, `discord`, `outlook` and `teams`).
+
 ## 0.10.0
 
 - `google-drive` plugin 0.1.0 (K9): a skill for the claude.ai Google Drive connector the person already has (tools
