@@ -19,7 +19,11 @@ Bash tool's `PATH` while the plugin is enabled.
 
 **Only the launched app.** Every `click`, `key` and `type` raises the launched app's window and confirms that app is
 in front before acting, and refuses otherwise, or when the launched pid has ended. A pid is the launched app only
-while its start time matches the one recorded at launch, so a reused pid is never driven or stopped.
+while its start time matches the one recorded at launch, so a reused pid is never driven or stopped. The launched
+app's descendants count as the app: whatever it starts, such as a browser `xdg-open` opens, can be driven and is ended by
+`desk stop`, so launch only the app under test. A click also checks that the window under the point is the app's (a
+floating panel or notification of another app is refused); on Linux a window manager's frame can make that check refuse
+a click that would have landed, which is the safe way to be wrong.
 
 **Backends** (by `uname`; `DESK_OS=mac|linux` overrides it, for the tests). macOS: `screencapture -l <window id>`,
 `osascript` (JavaScript for Automation, given only numbers, never text), `cliclick`. Linux: `xdotool`, ImageMagick's
@@ -28,7 +32,9 @@ not supported yet.
 
 **Session file.** Inside a git repository: `<repo>/.ade/desk/session` (with the app's output in `app.log`), a folder
 git ignores (`desk` writes its `.gitignore`). Outside one: `$TMPDIR/desk-<uid>/session`. It holds the pid, its start
-time and the command, is read as `key=value` lines and never run, and a file that is not `desk`'s is refused.
+time and the command, is read as `key=value` lines and never run, and a file that is not `desk`'s is refused: a link,
+a file someone else owns or others can write, pid 1, or a pid of another user. `desk` never writes through a link in
+`.ade/desk/` or `.ade/evidence/` (a planted one is removed or refused), and refuses a launch command that holds a key.
 
 **macOS permissions.** The app the agent runs in (its terminal or editor) needs Screen Recording (for `desk shot`) and
 Accessibility (for `tree`, `click`, `key`, `type`). Only the owner turns them on, in System Settings → Privacy &

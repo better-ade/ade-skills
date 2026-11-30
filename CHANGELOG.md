@@ -7,7 +7,10 @@
   the System Settings → Privacy & Security pane the owner turns on), `launch -- <cmd>`, `wait`, `tree` (role, title,
   x, y, w, h), `click`, `key`, `type`, `shot` (that window only, into `.ade/evidence/` as `ade shot` lays it out) and
   `stop`. Every action raises the launched app's window and confirms it is in front, and refuses when no app was
-  launched, it has ended or its pid was reused; `type` refuses text with a key shape (ade-brain's paste-guard list).
+  launched, it has ended or its pid was reused; `type` and `launch` refuse text with a key shape (ade-brain's
+  paste-guard list). A click checks the window under the point is the app's, on macOS and Linux. A planted session
+  file (a link, another owner's, writable by others, pid 1, another user's pid) is refused, and `desk` never writes
+  through a link in `.ade/desk/` or `.ade/evidence/`.
   The skill names the best path per app type (Electron, Tauri and webviews, native, CLI or TUI). The README's
   permission block asks for `Bash(desk *)`. macOS and Linux; Windows not yet. Unchanged: the `ade` plugin with its `shot` skill, the connector plugins
   `clickup`, `jira`, `linear`, `orgo` and `google-drive`, and the `guard` plugin with its recipes (ready `clickup`,

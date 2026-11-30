@@ -90,6 +90,8 @@ case "$1" in
   search) [ -n "$STUB_WIN" ] && echo "${STUB_WIN%% *}" ;;
   getwindowgeometry) set -- $STUB_WIN; printf 'WINDOW=%s\nX=%s\nY=%s\nWIDTH=%s\nHEIGHT=%s\nSCREEN=0\n' "$1" "$2" "$3" "$4" "$5" ;;
   getactivewindow|getwindowfocus) [ "$STUB_FRONT" = other ] && echo 999 || echo "${STUB_WIN%% *}" ;;
+  getmouselocation) w="${STUB_WIN%% *}"; [ -n "$STUB_COVER" ] && w=555; printf 'X=1\nY=1\nSCREEN=0\nWINDOW=%s\n' "$w" ;;
+  getwindowpid) if [ "$2" = 555 ]; then echo "$STUB_COVER"; else sed -n 's/^pid=//p' .ade/desk/session; fi ;;
 esac; exit 0
 EOF
 # osascript: desk's one JXA script, run(argv) with argv[0] the action. STUB_WIN is "wid x y w h" for the first pid
@@ -103,7 +105,9 @@ case "$4" in *run\(argv\)*) ;; *) echo "osascript stub: no run(argv) script" >&2
 shift 4; act="$1"; shift
 case "$act" in
   perms) echo "${STUB_PERMS:-screen=1 ax=1}" ;;
-  windows) [ -n "$STUB_WIN" ] && { set -- $STUB_WIN "$1"; echo "$1 $6 $2 $3 $4 $5"; } ;;
+  windows) [ -n "$STUB_WIN" ] || exit 0
+    o="$1"; [ -n "$STUB_WINPID" ] && { o=""; for a in "$@"; do [ "$a" = "$STUB_WINPID" ] && o="$a"; done; [ -n "$o" ] || exit 0; }
+    set -- $STUB_WIN; echo "$1 $o $2 $3 $4 $5" ;;
   at) [ -n "$STUB_COVER" ] && echo "$STUB_COVER" || echo "$3" ;;
   raise) [ "$STUB_FRONT" = other ] && echo "front=1" || echo "front=$1" ;;
   tree) printf '%b' "$STUB_TREE" ;;
@@ -118,8 +122,14 @@ cat >> "$S/xvfb-run" <<'EOF'
 while [ $# -gt 0 ]; do case "$1" in -a) shift ;; -s|-n) shift 2 ;; *) break ;; esac; done
 DISPLAY=:99 exec "$@"
 EOF
+# ps: the real one, except a uid query answers STUB_UID when set (a process of another user)
+cat > "$S/ps" <<EOF
+#!/bin/bash
+[ -n "\$STUB_UID" ] && [ "\$1 \$2 \$3" = "-o uid= -p" ] && { echo " \$STUB_UID"; exit 0; }
+exec $(command -v ps) "\$@"
+EOF
 chmod +x "$S"/*
-export PATH="$S:$PATH" STUB_WIN="" STUB_FRONT="" STUB_PERMS="" STUB_TREE="" STUB_COVER=""
+export PATH="$S:$PATH" STUB_WIN="" STUB_FRONT="" STUB_PERMS="" STUB_TREE="" STUB_COVER="" STUB_WINPID="" STUB_UID=""
 unset STUB_NOFILE
 n=0
 proj() { n=$((n+1)); D="$T/proj$n"; mkdir -p "$D"; git -C "$D" init -q; cd "$D" || exit 1; : > "$LOG"; }
@@ -292,6 +302,84 @@ desk launch -- sleep 64 >/dev/null 2>&1; pid="$(sed -n 's/^pid=//p' "$SF")"
 desk stop >/dev/null 2>&1 || fail "stop: desk stop failed"
 sleep 0.3; kill -0 "$pid" 2>/dev/null && fail "stop: the launched app $pid is still running after desk stop"
 
+# ------------------------------------------------------------------ review fixes: planted state files, links, owners
+proj; SF="$D/.ade/desk/session"; mkdir -p "$D/.ade/desk"
+# F1: a committed app.log link to a file outside: never written through, never chmodded
+echo keep > "$T/outside"; chmod 644 "$T/outside"; ln -s "$T/outside" "$D/.ade/desk/app.log"
+ln -s "$T/outside-gi" "$D/.ade/desk/.gitignore"
+desk launch -- sh -c 'echo through' >/dev/null 2>&1; desk stop >/dev/null 2>&1
+[ "$(cat "$T/outside")" = keep ] || fail "F1: launch wrote through a planted app.log link"
+[ "$(ls -l "$T/outside" | cut -c1-10)" = "-rw-r--r--" ] || fail "F1: launch chmodded a planted app.log link's target"
+[ -e "$T/outside-gi" ] && fail "F1: launch wrote .gitignore through a planted link"
+rm -rf "$D/.ade/desk"; mkdir -p "$D/.ade/desk"
+# F1 + M2: a dangling session link: refused, never written through (which would orphan the app)
+ln -s "$T/nowhere" "$SF"
+out="$(desk launch -- sleep 68 2>&1)"; code=$?
+[ $code = 3 ] || fail "F1: launch with a dangling session link was not refused (exit $code): [$out]"
+[ -e "$T/nowhere" ] && fail "F1: launch wrote the session through a dangling link"
+desk stop >/dev/null 2>&1; rm -f "$SF"
+# F2: a planted session file is not trusted
+sleep 69 & own=$!; sleep 0.1; ost="$(ps -o lstart= -p "$own" | sed 's/^ *//; s/ *$//')"
+plant() { rm -f "$SF"; printf 'pid=%s\nstart=%s\ncmd=planted\ndisplay=\n' "$1" "$2" > "$SF"; chmod 600 "$SF"; }
+plant "$own" "$ost"; chmod 666 "$SF"
+out="$(desk click 1 1 2>&1)" && fail "F2: a group/other-writable session file was trusted"
+echo "$out" | grep -q "session file" || fail "F2: a writable session file is not named as the reason: [$out]"
+plant 1 "$(ps -o lstart= -p 1 | sed 's/^ *//; s/ *$//')"
+out="$(desk click 1 1 2>&1)" && fail "F2: a session with pid 1 was accepted"
+echo "$out" | grep -q "session file" || fail "F2: pid 1 is not refused as a bad session file: [$out]"
+out="$(STUB_UID="$(id -u)" desk click 1 1 2>&1)" && fail "F2: a session with pid 1 was accepted (pid 1 shown as ours)"
+echo "$out" | grep -q "no valid pid" || fail "F2: pid 1 shown as ours is not refused as no valid pid: [$out]"
+plant "$own" "$ost"
+out="$(STUB_UID=0 desk click 1 1 2>&1)" && fail "F2: a session whose pid is another user's process was trusted"
+echo "$out" | grep -qi "another user" || fail "F2: another user's pid is not named as the reason: [$out]"
+STUB_UID=0 desk stop >/dev/null 2>&1
+kill -0 "$own" 2>/dev/null || fail "F2: desk stop killed a process of another user (a planted session)"
+rm -f "$SF"
+if ln /etc/hosts "$SF" 2>/dev/null; then   # a file someone else owns (a hard link; refused where links are protected)
+  out="$(desk click 1 1 2>&1)" && fail "F2: a session file owned by another user was trusted"
+  echo "$out" | grep -q "not yours" || fail "F2: a session file of another owner is not refused as not yours: [$out]"
+  rm -f "$SF"
+fi
+kill "$own" 2>/dev/null
+# F6: a launch command that holds a key: refused before it is recorded anywhere
+out="$(desk launch -- sleep 67 "$gh" 2>&1)"; code=$?
+[ $code = 3 ] || fail "F6: launch with a key in its command was not refused (exit $code)"
+case "$out" in *"$gh"*) fail "F6: the launch refusal repeats the key" ;; esac
+[ -e "$SF" ] && fail "F6: a launch with a key in its command wrote a session file"
+grep -rqF "$gh" "$D/.ade" 2>/dev/null && fail "F6: the key was recorded under .ade/"
+# M1: the app's descendants are the app: stop ends a child, and a child's window is drivable
+desk launch -- sh -c 'sleep 72 & wait' >/dev/null 2>&1; pid="$(sed -n 's/^pid=//p' "$SF")"; sleep 0.2
+kid="$(ps -A -o pid=,ppid= | awk -v p="$pid" '$2 == p { print $1 }' | head -1)"
+[ -n "$kid" ] || fail "M1: the launched sh has no child"
+: > "$LOG"
+STUB_WIN="4343 10 10 300 200" STUB_WINPID="$kid" desk wait --timeout 2 >/dev/null 2>&1 || fail "M1: the child's window was not found"
+STUB_WIN="4343 10 10 300 200" STUB_WINPID="$kid" desk click 5 5 >/dev/null 2>&1 && logged "cliclick [c:15,15]" \
+  || fail "M1: a click in the child's window was not sent: [$(cat "$LOG")]"
+desk stop >/dev/null 2>&1; sleep 0.3
+[ -n "$kid" ] && kill -0 "$kid" 2>/dev/null && { fail "M1: desk stop left the app's child $kid running"; kill "$kid"; }
+# M3: a link in .ade/evidence: refused, nothing written through it
+desk launch -- sleep 73 >/dev/null 2>&1
+mkdir -p "$T/evout"; mkdir -p "$D/.ade"; ln -s "$T/evout" "$D/.ade/evidence"
+STUB_WIN="4242 100 200 800 600" desk shot --name linked >/dev/null 2>&1 && fail "M3: desk shot wrote into a linked .ade/evidence"
+[ -z "$(ls -A "$T/evout")" ] || fail "M3: desk shot wrote through the .ade/evidence link"
+rm -f "$D/.ade/evidence"
+# F4: planted dangling links at the next shot's names and at .gitignore: never written through
+ev="$D/.ade/evidence"; day="$(date -u +%Y-%m-%d)"; mkdir -p "$ev/$day"; ln -s "$T/ev-gi" "$ev/.gitignore"
+now=$(date -u +%s)
+for k in 0 1 2 3 4 5; do
+  hms="$(python3 -I -c 'import sys, time; print(time.strftime("%H%M%S", time.gmtime(int(sys.argv[1]))))' $((now + k)))"
+  ln -s "$T/ev-png-$k" "$ev/$day/$hms-planted.png"; ln -s "$T/ev-txt-$k" "$ev/$day/$hms-planted.txt"
+done
+STUB_WIN="4242 100 200 800 600" desk shot --name planted >/dev/null 2>&1 || fail "F4: desk shot failed beside planted links"
+ls "$T"/ev-* >/dev/null 2>&1 && fail "F4: desk shot wrote through a planted link: [$(ls "$T"/ev-*)]"
+desk stop >/dev/null 2>&1
+# M4: a key spec over 60 characters is refused even when every part is valid
+: > "$LOG"
+desk launch -- sleep 74 >/dev/null 2>&1
+STUB_WIN="4242 100 200 800 600" desk key "$(printf 'shift+%.0s' {1..10})a" >/dev/null 2>&1 && fail "M4: a 61-character key spec was not refused"
+logged cliclick && fail "M4: cliclick ran for a 61-character key spec"
+desk stop >/dev/null 2>&1
+
 # ------------------------------------------------------------------ outside a repository: the session in a temp dir
 O="$T/plain"; mkdir -p "$O"; cd "$O" || exit 1
 TMPDIR="$T/tmp" desk launch -- sleep 65 >/dev/null 2>&1 || fail "session: desk launch outside a repository failed"
@@ -311,7 +399,15 @@ desk wait --timeout 3 >/dev/null 2>&1 || fail "linux: desk wait failed"
 grep "^xdotool \[search\]" "$LOG" | grep -q "\[--pid\]" || fail "linux: wait did not search windows by pid"
 : > "$LOG"
 desk click 5 6 >/dev/null 2>&1 || fail "linux: desk click failed"
-logged "xdotool [mousemove] [--sync] [35] [46] [click] [1]" || fail "AC5 (linux): xdotool did not get origin plus x and y: [$(cat "$LOG")]"
+logged "xdotool [mousemove] [--sync] [35] [46]" || fail "AC5 (linux): xdotool did not get origin plus x and y: [$(cat "$LOG")]"
+m="$(grep -n "\[mousemove\]" "$LOG" | head -1 | cut -d: -f1)"; w="$(grep -n "\[getwindowpid\]" "$LOG" | head -1 | cut -d: -f1)"
+c="$(grep -n "^xdotool \[click\] \[1\]" "$LOG" | head -1 | cut -d: -f1)"
+[ -n "$m" ] && [ -n "$w" ] && [ -n "$c" ] && [ "$m" -lt "$w" ] && [ "$w" -lt "$c" ] \
+  || fail "F3 (linux): click did not move, check the window under the pointer, then click: [$(cat "$LOG")]"
+: > "$LOG"
+out="$(STUB_COVER=1 desk click 5 6 2>&1)" && fail "F3 (linux): desk click clicked through another app's window over the point"
+echo "$out" | grep -qi "another app's window" || fail "F3 (linux): a covered click does not say why: [$out]"
+grep -q "^xdotool \[click\]" "$LOG" && fail "F3 (linux): xdotool clicked on a covered point"
 logged "xdotool [windowactivate] [--sync] [777]" || fail "AC4 (linux): click did not raise the window"
 : > "$LOG"
 desk key "ctrl+shift+t" >/dev/null 2>&1 && logged "xdotool [key] [--clearmodifiers] [--] [ctrl+shift+t]" || fail "linux: key: [$(cat "$LOG")]"
@@ -321,6 +417,21 @@ desk type -- "-x \$y" >/dev/null 2>&1 && logged "xdotool [type] [--delay] [20] [
 desk shot --name lin >/dev/null 2>&1 || fail "linux: desk shot failed"
 logged "import [-window] [777]" || fail "AC6 (linux): import did not capture window 777: [$(cat "$LOG")]"
 grep "^import" "$LOG" | grep -q "root" && fail "AC6 (linux): import captured the root window"
+# F5: import runs only once the window is raised and in front
+: > "$LOG"
+STUB_FRONT=other desk shot --name lin2 >/dev/null 2>&1 && fail "F5 (linux): desk shot captured with another window in front"
+logged import && fail "F5 (linux): import ran with another window in front"
+# M5: without import, scrot -u captures the focused window: raise comes first
+NI="$T/noimport"; mkdir -p "$NI"
+for c in bash sh git ps awk sed python3 date mkdir chmod rm cat head tr id grep sleep kill uname ls wc cut dirname env; do
+  [ -e "$S/$c" ] && ln -sf "$S/$c" "$NI/$c" || ln -sf "$(command -v "$c")" "$NI/$c"
+done
+for c in xdotool scrot xvfb-run; do ln -sf "$S/$c" "$NI/$c"; done
+: > "$LOG"
+PATH="$NI" desk shot --name scr >/dev/null 2>&1 || fail "M5 (linux): desk shot with scrot failed: [$(cat "$LOG")]"
+r="$(grep -n "\[windowactivate\]" "$LOG" | head -1 | cut -d: -f1)"; c="$(grep -n "^scrot" "$LOG" | head -1 | cut -d: -f1)"
+[ -n "$r" ] && [ -n "$c" ] && [ "$r" -lt "$c" ] || fail "M5 (linux): scrot ran without raising the window first: [$(cat "$LOG")]"
+logged import && fail "M5 (linux): import ran though it is not on PATH"
 desk stop >/dev/null 2>&1
 
 [ $rc = 0 ] && echo "desktop: ok"; exit $rc

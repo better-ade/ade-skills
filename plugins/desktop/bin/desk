@@ -33,24 +33,34 @@ state_dir() {
   [ -L "$STATE" ] && die 1 "$STATE is a link; not using it"
   mkdir -p "$STATE" 2>/dev/null && chmod 700 "$STATE" || die 1 "cannot create $STATE"
   [ -O "$STATE" ] || die 1 "$STATE is not yours; not using it"
-  [ -n "$ROOT" ] && [ ! -e "$STATE/.gitignore" ] && echo '*' > "$STATE/.gitignore"
+  [ -n "$ROOT" ] && fresh "$STATE/.gitignore" && echo '*' >> "$STATE/.gitignore"
   return 0
+}
+fresh() {   # a new, empty file of desk's own: whatever was at the path (a planted link) is removed, never followed
+  rm -f "$1" 2>/dev/null && (umask 077; set -C; : > "$1") 2>/dev/null || die 1 "cannot create $1"
 }
 
 # ------------------------------------------------------------------ the session: pid, its start time, command
 S_PID=""; S_START=""; S_CMD=""; S_DISPLAY=""
 start_of() { ps -o lstart= -p "$1" 2>/dev/null | sed 's/^ *//; s/ *$//'; }
 read_session() {   # 0: a session was read; 1: none; refuses a file that is not desk's
-  [ -f "$SF" ] || return 1
+  [ -L "$STATE" ] && refuse "$STATE is a link; remove it"
   [ -L "$SF" ] && refuse "the session file $SF is a link; remove it"
-  local k v
+  [ -e "$SF" ] || return 1
+  [ -f "$SF" ] || refuse "the session file $SF is not a file; remove it"
+  [ -O "$STATE" ] || refuse "$STATE is not yours; remove it"
+  [ -O "$SF" ] || refuse "the session file $SF is not yours; remove it"
+  local k v m; m="$(ls -ld "$SF")"
+  [ "${m:5:1}" = w ] || [ "${m:8:1}" = w ] && refuse "the session file $SF can be written by others; remove it"
   while IFS='=' read -r k v; do
     case "$k" in
       pid) S_PID="$v" ;; start) S_START="$v" ;; cmd) S_CMD="$v" ;; display) S_DISPLAY="$v" ;;
       "") ;; *) refuse "the session file $SF is not desk's (key $k); remove it" ;;
     esac
   done < "$SF"
-  [[ "$S_PID" =~ ^[1-9][0-9]{0,9}$ ]] || refuse "the session file $SF has no valid pid; remove it"
+  [[ "$S_PID" =~ ^[1-9][0-9]{0,9}$ ]] && [ "$S_PID" -gt 1 ] || refuse "the session file $SF has no valid pid; remove it"
+  local u; u="$(ps -o uid= -p "$S_PID" 2>/dev/null | tr -d ' ')"   # empty: the process has ended
+  [ -z "$u" ] || [ "$u" = "$(id -u)" ] || refuse "the session file $SF names pid $S_PID, a process of another user; remove it"
   [ -z "$S_DISPLAY" ] || [[ "$S_DISPLAY" =~ ^:[0-9]{1,4}(\.[0-9]{1,2})?$ ]] || refuse "the session file $SF has a bad display; remove it"
   return 0
 }
@@ -219,25 +229,29 @@ cmd_launch() {
   [ "${1:-}" = -- ] || die 2 "$USAGE"; shift
   [ $# -ge 1 ] || die 2 "$USAGE"
   [ "$OS" = other ] && die 1 "this OS is not supported yet"
+  looks_secret "$*"; case $? in
+    0) ;; 10) refuse "the command looks like it holds a key or token; pass secrets through the environment, never the command line; nothing launched" ;;
+    *) refuse "cannot check the command for secrets (python3 missing?); nothing launched" ;;
+  esac
   state_dir
   if read_session; then
     alive && refuse "an app is already running in this session (pid $S_PID: $S_CMD); run desk stop first"
   fi
   local cmd pid; cmd="$(printf '%q ' "$@")"; cmd="${cmd% }"; cmd="${cmd//$'\n'/ }"
-  rm -f "$STATE/display"
+  rm -f "$STATE/display" 2>/dev/null; fresh "$STATE/app.log"
   if [ "$OS" = linux ] && [ -z "${DISPLAY:-}" ]; then
     command -v xvfb-run >/dev/null 2>&1 || die 1 "no display and no xvfb-run; run desk check"
     xvfb-run -a -s "-screen 0 1440x900x24" sh -c 'printf %s "$DISPLAY" > "$0"; exec "$@"' "$STATE/display" "$@" \
-      < /dev/null > "$STATE/app.log" 2>&1 &
+      < /dev/null >> "$STATE/app.log" 2>&1 &
   else
-    "$@" < /dev/null > "$STATE/app.log" 2>&1 &
+    "$@" < /dev/null >> "$STATE/app.log" 2>&1 &
   fi
   pid=$!
   sleep 0.1
   local st; st="$(start_of "$pid")"
   [ -n "$st" ] || die 1 "the command ended at once; see $STATE/app.log"
-  printf 'pid=%s\nstart=%s\ncmd=%s\ndisplay=%s\n' "$pid" "$st" "$cmd" "${DISPLAY:-}" > "$SF"
-  chmod 600 "$SF" "$STATE/app.log" 2>/dev/null
+  fresh "$SF"
+  printf 'pid=%s\nstart=%s\ncmd=%s\ndisplay=%s\n' "$pid" "$st" "$cmd" "${DISPLAY:-}" >> "$SF"
   echo "launched pid $pid: $cmd (output: $STATE/app.log); next: desk wait"
 }
 
@@ -306,7 +320,15 @@ cmd_click() {
     local at; at="$(jxa at $((WX + x)) $((WY + y)) "$WOWNER" 2>/dev/null)"
     grep -qx -- "$at" <<< "$(pids)" || refuse "another app's window (pid ${at:-unknown}) is over $x,$y; nothing clicked"
     cliclick "c:$((WX + x)),$((WY + y))"
-  else xdotool mousemove --sync $((WX + x)) $((WY + y)) click 1; fi || die 1 "the click failed"
+  else
+    # the same check on X11: the window under the pointer must be the launched app's
+    xdotool mousemove --sync $((WX + x)) $((WY + y)) || die 1 "the pointer did not move"
+    local w wp; w="$(xdotool getmouselocation --shell 2>/dev/null | sed -n 's/^WINDOW=//p')"
+    [[ "$w" =~ ^[0-9]+$ ]] && wp="$(xdotool getwindowpid "$w" 2>/dev/null)"
+    [[ "${wp:-}" =~ ^[0-9]+$ ]] && grep -qx -- "$wp" <<< "$(pids)" \
+      || refuse "another app's window (${w:-unknown}, pid ${wp:-unknown}) is over $x,$y; nothing clicked"
+    xdotool click 1
+  fi || die 1 "the click failed"
   echo "clicked $x,$y in window $WIN"
 }
 
@@ -407,24 +429,25 @@ cmd_shot() {
   day="$(date -u +%Y-%m-%d)"; hms="$(date -u +%H%M%S)"
   [ -L "$ROOT/.ade" ] || [ -L "$ev" ] || [ -L "$ev/$day" ] && die 1 "a link in $ev; nothing captured"
   mkdir -p "$ev/$day" && chmod 700 "$ev" "$ev/$day" || die 1 "cannot create $ev/$day"
-  [ -e "$ev/.gitignore" ] || echo '*' > "$ev/.gitignore"
+  [ -L "$ev/.gitignore" ] && rm -f "$ev/.gitignore"
+  [ -e "$ev/.gitignore" ] || (set -C; echo '*' > "$ev/.gitignore") 2>/dev/null || die 1 "cannot write $ev/.gitignore"
   stem="$ev/$day/$hms-$name"
-  while [ -e "$stem.png" ] || [ -e "$stem.txt" ]; do i=$((i + 1)); stem="$ev/$day/$hms-$name-$i"; [ $i -lt 100 ] || die 1 "too many shots named $name"; done
+  while [ -e "$stem.png" ] || [ -L "$stem.png" ] || [ -e "$stem.txt" ] || [ -L "$stem.txt" ]; do i=$((i + 1)); stem="$ev/$day/$hms-$name-$i"; [ $i -lt 100 ] || die 1 "too many shots named $name"; done
   if [ "$OS" = mac ]; then
     # without Screen Recording, screencapture saves the wallpaper in the window's place: not proof
     [ "$(jxa perms 2>/dev/null | sed -n 's/.*screen=\([01]\).*/\1/p')" = 1 ] \
       || die 1 "Screen Recording is not granted to the app this agent runs in, so the shot would not show the window; run desk check; nothing captured"
     screencapture -x -o -l "$WIN" "$stem.png"
-  elif command -v import >/dev/null 2>&1; then import -window "$WIN" "$stem.png"
+  elif command -v import >/dev/null 2>&1; then raise; import -window "$WIN" "$stem.png"
   else raise; scrot -u -o "$stem.png"; fi
   [ -s "$stem.png" ] || { rm -f "$stem.png"; die 1 "no image was captured (Screen Recording missing? run desk check)"; }
   chmod 600 "$stem.png"
   local c="desk shot"; [ "$name" = desktop ] || c="desk shot --name $name"
-  { echo "what: window $WIN of the launched app (pid $WOWNER), ${WW}x$WH (desk shot)"
-    echo "when: $(date -u +%Y-%m-%dT%H:%M:%SZ)"
-    echo "command: $c"
-    echo "app: $S_CMD"; } > "$stem.txt"
-  chmod 600 "$stem.txt"
+  ( set -C; umask 077
+    { echo "what: window $WIN of the launched app (pid $WOWNER), ${WW}x$WH (desk shot)"
+      echo "when: $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+      echo "command: $c"
+      echo "app: $S_CMD"; } > "$stem.txt" ) 2>/dev/null || die 1 "cannot write $stem.txt (it exists?)"
   echo "saved $stem.png and $stem.txt; look at it: a blank or black frame is a failed launch or a missing permission, not proof"
 }
 

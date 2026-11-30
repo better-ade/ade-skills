@@ -33,6 +33,7 @@ action raises that app's window and confirms it is in front first, and refuses o
 
 ## Ask first
 
+- Launch only the app under test; never a mail, browser or password-manager binary.
 - Drive only the app you launched. Ask before acting in any other app, and before a whole-screen capture (`ade shot
   screen`, which asks itself); `desk` never captures the whole screen.
 - Ask before anything that sends, buys, deletes or changes a setting, in the moment, even inside the launched app.
