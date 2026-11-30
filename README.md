@@ -22,6 +22,7 @@ at [ade.ardata.tech](https://ade.ardata.tech/).
 | `linear` | Linear's own hosted MCP server; the owner signs in through `/mcp`; a hook asks before any tool not on its read list |
 | `orgo` | Orgo's own hosted MCP server for cloud computers; the owner signs in through `/mcp` and chooses the workspace; a hook asks before any tool not on its read list, says when a computer will be billed by the hour, and shows a command before it runs. Also: install ADE on an Orgo computer: ask your main agent |
 | `google-drive` | The claude.ai Google Drive connector you already have, no server of its own: search and read files; with the guard on, creating, updating, copying, sharing, trashing and requesting access ask each time |
+| `desktop` | Run and drive one desktop app for a test or an automation with `desk`: launch, read its window, click, key, type, capture that window as proof, stop; only the app it launched, every command asks |
 | `guard` | The connector recipes (`plugins/guard/connectors/<service>.json`) that the guard reads, and that `ade connect` is to read (ade-cli story A16, not built yet); and the guard's hook over their tools and `gh` and `git` (story K6; docs/connectors.md, "The guard (K6)") |
 
 ## Install
@@ -38,6 +39,7 @@ at [ade.ardata.tech](https://ade.ardata.tech/).
 /plugin install linear@ade-skills
 /plugin install orgo@ade-skills
 /plugin install google-drive@ade-skills
+/plugin install desktop@ade-skills
 /plugin install guard@ade-skills
 ```
 
@@ -76,4 +78,5 @@ A project can offer them to teammates in its committed `.claude/settings.json` (
 conventions in [docs/conventions.md](docs/conventions.md), the connector checks (`tests/connectors.sh`: vendor servers
 only, no secret, the ask-first hook run on sample tool names), the Orgo connector's checks (`tests/orgo.sh`: the remote
 server only, its read list, the hook's question run on made-up and hostile tool input), the connector recipes
-(`tests/recipes.sh`), the guard's hook (`tests/guard.sh`), and a gitleaks scan.
+(`tests/recipes.sh`), the guard's hook (`tests/guard.sh`), the desktop plugin's `desk` against stubbed OS tools (`tests/desktop.sh`),
+and a gitleaks scan.
