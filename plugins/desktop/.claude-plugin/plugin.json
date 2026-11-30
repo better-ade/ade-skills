@@ -1,1 +1,1 @@
-{ "name": "desktop", "description": "Run and drive one desktop app for a test or an automation: launch it, read its window, click, key and type in it, capture that window as proof, stop it, through the desk script.", "version": "0.1.0" }
+{ "name": "desktop", "description": "Run and drive one desktop app for a test or an automation: launch it, read its window, click, key and type in it, capture that window as proof, stop it, through the desk script.", "version": "0.1.1" }

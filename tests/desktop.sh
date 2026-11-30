@@ -1,7 +1,8 @@
 #!/bin/bash
-# Story K14 checks for the desktop plugin (docs/stories/K14-desktop-app-skill.md). No model calls, no real click,
-# key, capture or permission change: every OS tool desk drives (screencapture, osascript, cliclick, xdotool, import,
-# scrot, xvfb-run, tccutil) is a stub on PATH that records its arguments, and the launched "app" is a plain sleep.
+# Story K14 and K14b checks for the desktop plugin (docs/stories/K14-desktop-app-skill.md and
+# K14b-desktop-macos-fixes.md). No model calls, no real click, key, capture, permission prompt or change: every OS
+# tool desk drives (screencapture, osascript, cliclick, xdotool, import, scrot, xvfb-run, tccutil, open) is a stub on
+# PATH that records its arguments, and the launched "app" is a plain sleep.
 # Called by tests/run.sh; exit 0 = pass. Each check is named by its AC. Usage: tests/desktop.sh [repo-root].
 R="${1:-$(cd "$(dirname "$0")/.." && pwd)}"; cd "$R" || exit 1
 P="$R/plugins/desktop"; DESK="$P/bin/desk"; SK="$P/skills/desktop/SKILL.md"
@@ -64,11 +65,50 @@ if "desk" not in open("README.md").read(): bad.append("AC10: the root README doe
 print("\n".join("FAIL: " + b for b in bad)) if bad else None
 sys.exit(1 if bad else 0)
 PY
+# ------------------------------------------------------------------ K14b (docs/stories/K14b-desktop-macos-fixes.md): files
+python3 -I - "$R" <<'PY' || rc=1
+import json, os, re, sys
+R = sys.argv[1]; os.chdir(R); P = "plugins/desktop"; bad = []
+def read(p):
+    try: return open(p).read()
+    except OSError: bad.append(f"{p}: missing"); return ""
+sk = read(f"{P}/skills/desktop/SKILL.md"); rd = read(f"{P}/README.md"); src = read(f"{P}/bin/desk")
+# K14b AC6: desk only asks; it never writes a privacy setting itself
+for w in ("tccutil", "defaults write", "TCC.db", "sqlite3"):
+    if w in src: bad.append(f"K14b AC6: bin/desk mentions {w} (desk never changes a permission)")
+# K14b AC1: com.apple.dock is reported only for the Dock at its system path, not any app claiming the bundle id
+if not re.search(r"bundleURL[^\n]*\n?[^\n]*/System/Library/CoreServices/Dock\.app", src):
+    bad.append("K14b AC1: the at action does not check the Dock's bundleURL is /System/Library/CoreServices/Dock.app")
+if re.search(r"if \(a && !a\.isNil\(\) && !a\.bundleIdentifier\.isNil\(\)\) bid = ", src):
+    bad.append("K14b AC1: the at action still reports any app's bundle id unchecked")
+# K14b AC7 (fix round): Mission Control
+for name, text in (("SKILL.md", sk), ("README", rd)):
+    if "Don't open Mission Control while desk drives an app: its clicks may land there." not in re.sub(r"\s+", " ", text):
+        bad.append(f"K14b AC7: {name} does not warn against opening Mission Control")
+# K14b AC7: the skill runs the ask, then stops and waits; never reports an action not confirmed by exit 0
+flat = re.sub(r"\s+", " ", sk)
+if not re.search(r"desk check --ask[^.]*then stop[^.]*\bwait", flat, re.I):
+    bad.append("K14b AC7: SKILL.md does not say to run desk check --ask, then stop and wait for the owner")
+if not re.search(r"never report a click, key or type as done unless desk said so with exit 0", flat, re.I):
+    bad.append("K14b AC7: SKILL.md does not say never to report a click, key or type done unless desk exited 0")
+for need in ("desk check --ask", "/System/Applications", "quit and reopen"):
+    if need not in re.sub(r"\s+", " ", rd): bad.append(f"K14b AC7: README does not name {need}")
+# K14b AC8: the release
+if open("VERSION").read().strip() != "0.12.1": bad.append("K14b AC8: VERSION is not 0.12.1")
+pj = json.load(open(f"{P}/.claude-plugin/plugin.json"))
+if pj.get("version") != "0.1.1": bad.append("K14b AC8: plugins/desktop plugin.json version is not 0.1.1")
+ch = open("CHANGELOG.md").read(); latest = ch.split("\n## ")[1] if "\n## " in ch else ""
+if not latest.startswith("0.12.1\n") or "K14b" not in latest: bad.append("K14b AC8: the latest CHANGELOG entry is not 0.12.1 recording K14b")
+st = read("docs/stories/K14b-desktop-macos-fixes.md")
+if not re.search(r"Risk: \*\*high\*\*", st): bad.append("K14b AC8: the story does not set Risk: **high**")
+print("\n".join("FAIL: " + b for b in bad)) if bad else None
+sys.exit(1 if bad else 0)
+PY
 [ -x "$DESK" ] || { echo "FAIL: $DESK missing or not executable"; exit 1; }
 
 # ------------------------------------------------------------------ the stubs
 S="$T/stub"; mkdir -p "$S"; LOG="$T/log"
-for t in screencapture cliclick xdotool import scrot tccutil; do
+for t in screencapture cliclick xdotool import scrot tccutil open; do
   cat > "$S/$t" <<EOF
 #!/bin/bash
 { printf '%s' "$t"; for a in "\$@"; do printf ' [%s]' "\$a"; done; echo; } >> "$LOG"
@@ -83,6 +123,12 @@ printf 'PNG' > "${!#}"
 EOF
 cat >> "$S/scrot" <<'EOF'
 printf 'PNG' > "${!#}"
+EOF
+# cliclick without Accessibility: the real one prints this warning, drops the events and exits 0
+cat >> "$S/cliclick" <<'EOF'
+[ -n "$STUB_AXWARN" ] && echo "WARNING: Accessibility privileges not enabled. Many actions may fail."
+[ -n "$STUB_CLIFAIL" ] && exit 1
+exit 0
 EOF
 # xdotool: a window for the first pid searched; its geometry; which window is active
 cat >> "$S/xdotool" <<'EOF'
@@ -108,7 +154,11 @@ case "$act" in
   windows) [ -n "$STUB_WIN" ] || exit 0
     o="$1"; [ -n "$STUB_WINPID" ] && { o=""; for a in "$@"; do [ "$a" = "$STUB_WINPID" ] && o="$a"; done; [ -n "$o" ] || exit 0; }
     set -- $STUB_WIN; echo "$1 $o $2 $3 $4 $5" ;;
-  at) [ -n "$STUB_COVER" ] && echo "$STUB_COVER" || echo "$3" ;;
+  # at: the windows at the point, front to back: pid layer visible covers-a-display bundle-id
+  at) if [ -n "$STUB_AT" ]; then printf '%b' "$STUB_AT"
+      elif [ -n "$STUB_COVER" ]; then echo "$STUB_COVER 0 1 0 com.example.other"; echo "$3 0 1 0 -"
+      else echo "$3 0 1 0 -"; fi ;;
+  askscreen|askax) echo asked ;;
   raise) [ "$STUB_FRONT" = other ] && echo "front=1" || echo "front=$1" ;;
   tree) printf '%b' "$STUB_TREE" ;;
   *) exit 9 ;;
@@ -130,7 +180,7 @@ exec $(command -v ps) "\$@"
 EOF
 chmod +x "$S"/*
 export PATH="$S:$PATH" STUB_WIN="" STUB_FRONT="" STUB_PERMS="" STUB_TREE="" STUB_COVER="" STUB_WINPID="" STUB_UID=""
-unset STUB_NOFILE
+unset STUB_NOFILE STUB_AT STUB_AXWARN STUB_CLIFAIL
 n=0
 proj() { n=$((n+1)); D="$T/proj$n"; mkdir -p "$D"; git -C "$D" init -q; cd "$D" || exit 1; : > "$LOG"; }
 desk() { "$DESK" "$@"; }
@@ -152,6 +202,34 @@ out="$(STUB_PERMS="screen=1 ax=1" desk check 2>&1)" || fail "AC2: desk check exi
 echo "$out" | grep -q "Accessibility: granted" || fail "AC2: does not report Accessibility granted: [$out]"
 echo "$out" | grep -q "Privacy & Security" && fail "AC2: names a pane to turn on when nothing is missing"
 logged tccutil && fail "AC2: desk check ran tccutil (it never changes a permission)"
+# K14b AC6: plain check only reports (and names the ask); check --ask triggers macOS's own prompts and opens the panes
+: > "$LOG"
+out="$(STUB_PERMS="screen=0 ax=0" desk check 2>&1)"
+echo "$out" | grep -q "desk check --ask" || fail "K14b AC6: desk check with a permission missing does not name desk check --ask: [$out]"
+logged "[askscreen]" && fail "K14b AC6: plain desk check asked for Screen Recording"
+logged "[askax]" && fail "K14b AC6: plain desk check asked for Accessibility"
+logged "open " && fail "K14b AC6: plain desk check opened System Settings"
+: > "$LOG"
+out="$(STUB_PERMS="screen=0 ax=0" desk check --ask 2>&1)"; code=$?
+[ $code = 1 ] || fail "K14b AC6: desk check --ask with both missing exits $code, want 1 (still missing until the owner allows it)"
+logged "[askscreen]" || fail "K14b AC6: --ask did not call the Screen Recording prompt: [$(cat "$LOG")]"
+logged "[askax]" || fail "K14b AC6: --ask did not call the Accessibility prompt: [$(cat "$LOG")]"
+logged "open [x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture]" || fail "K14b AC6: --ask did not open the Screen Recording pane: [$(cat "$LOG")]"
+logged "open [x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility]" || fail "K14b AC6: --ask did not open the Accessibility pane: [$(cat "$LOG")]"
+[ "$(grep -c '^open ' "$LOG")" = 2 ] || fail "K14b AC6: --ask ran open other than the two panes: [$(cat "$LOG")]"
+echo "$out" | grep -qi "quit and reopen" || fail "K14b AC6: --ask does not tell the owner to quit and reopen the app: [$out]"
+echo "$out" | grep -qi "never changes" || fail "K14b AC6: --ask does not say desk never changes the setting: [$out]"
+logged tccutil && fail "K14b AC6: desk check --ask ran tccutil"
+: > "$LOG"
+out="$(STUB_PERMS="screen=1 ax=0" desk check --ask 2>&1)"
+logged "[askscreen]" && fail "K14b AC6: --ask asked for Screen Recording though it is granted"
+logged "Privacy_ScreenCapture" && fail "K14b AC6: --ask opened the Screen Recording pane though it is granted"
+logged "[askax]" && logged "Privacy_Accessibility" || fail "K14b AC6: --ask with Accessibility missing did not ask for it: [$(cat "$LOG")]"
+: > "$LOG"
+out="$(STUB_PERMS="screen=1 ax=1" desk check --ask 2>&1)" || fail "K14b AC6: desk check --ask with everything granted exits non-zero: [$out]"
+logged "[ask" && fail "K14b AC6: --ask asked with everything granted"
+logged "open " && fail "K14b AC6: --ask opened System Settings with everything granted"
+desk check --bogus >/dev/null 2>&1; [ $? = 2 ] || fail "K14b AC6: desk check --bogus is not a usage error"
 out="$(DESK_OS=windows desk check 2>&1)" && fail "AC2: desk check on Windows exits 0"
 echo "$out" | grep -qi "not supported yet" || fail "AC2: desk check on Windows does not say not supported yet: [$out]"
 
@@ -273,6 +351,56 @@ echo "$out" | head -2 | diff -q - <(echo "$want") >/dev/null || fail "AC7: tree 
 echo "$out" | sed -n 3p | grep -q "^AXTextField	Name line	20	100	200	24$" || fail "AC7: a title's tab was not flattened: [$out]"
 logged "[tree] [$pid]" || fail "AC7: desk tree did not read pid $pid's window"
 
+# ------------------------------------------------------------------ K14b AC1: the Dock's full-screen layer does not block
+# the Dock owns a visible, full-display window at layer 20 over everything (seen on macOS 26): it never takes a click
+dock="667 20 1 1 com.apple.dock"
+: > "$LOG"
+out="$(STUB_AT="$dock\n$pid 0 1 0 -\n" desk click 10 20 2>&1)" || fail "K14b AC1: the Dock's full-screen window blocked a click: [$out]"
+logged "cliclick [c:110,220]" || fail "K14b AC1: no click sent past the Dock's full-screen window: [$(cat "$LOG")]"
+: > "$LOG"
+# fix round: an alpha-0 window is not passed over (only the Dock's overlay is), and at most one Dock overlay is
+: > "$LOG"
+out="$(STUB_AT="900 0 0 0 com.example.ghost\n$pid 0 1 0 -\n" desk click 10 20 2>&1)" && fail "K14b AC1: an alpha-0 window over the point did not block the click"
+logged cliclick && fail "K14b AC1: cliclick ran under an alpha-0 window"
+: > "$LOG"
+out="$(STUB_AT="$dock\n$dock\n$pid 0 1 0 -\n" desk click 10 20 2>&1)" && fail "K14b AC1: a second Dock overlay window was passed over too"
+logged cliclick && fail "K14b AC1: cliclick ran under two Dock overlay windows"
+# real overlays still block: Notification Center, the menu bar, the Dock's own bar, a full-display layer-20 window of
+# another app, the Dock's full-display window at another layer, a window desk cannot describe
+for cover in "766 25 1 0 com.apple.notificationcenterui" "406 24 1 0 -" "667 20 1 0 com.apple.dock" \
+             "900 20 1 1 com.example.overlay" "667 25 1 1 com.apple.dock" "garbage"; do
+  : > "$LOG"
+  out="$(STUB_AT="$dock\n$cover\n$pid 0 1 0 -\n" desk click 10 20 2>&1)" && fail "K14b AC1: '$cover' over the point did not block the click"
+  echo "$out" | grep -qi "another app's window" || fail "K14b AC1: a click under '$cover' does not say why: [$out]"
+  logged cliclick && fail "K14b AC1: cliclick ran under '$cover'"
+done
+out="$(STUB_AT="\n" desk click 10 20 2>&1)" && fail "K14b AC1: a click with no window known at the point was not refused"
+
+# ------------------------------------------------------------------ K14b AC2: no Accessibility, no click, key, type or tree
+: > "$LOG"
+for c in "click 10 20" "key return" "type hello" "tree"; do
+  out="$(STUB_PERMS="screen=1 ax=0" desk $c 2>&1)"; code=$?
+  [ $code = 1 ] || fail "K14b AC2: desk $c without Accessibility exits $code, want 1: [$out]"
+  echo "$out" | grep -q "Accessibility" || fail "K14b AC2: desk $c without Accessibility does not say so: [$out]"
+  echo "$out" | grep -q "desk check --ask" || fail "K14b AC2: desk $c without Accessibility does not name desk check --ask: [$out]"
+  echo "$out" | grep -qE "^(clicked|sent|typed)" && fail "K14b AC2: desk $c without Accessibility reported success: [$out]"
+done
+logged cliclick && fail "K14b AC2: cliclick ran without Accessibility"
+logged "[raise]" && fail "K14b AC2: desk raised the window without Accessibility (it checks first)"
+logged "[tree]" && fail "K14b AC2: desk read the tree without Accessibility"
+
+# ------------------------------------------------------------------ K14b AC3: cliclick's warning or failure is a failure
+for v in STUB_AXWARN STUB_CLIFAIL; do
+  for c in "click 10 20" "key return" "type hello"; do
+    out="$(env "$v=1" "$DESK" $c 2>&1)"; code=$?
+    [ $code = 1 ] || fail "K14b AC3: desk $c with $v exits $code, want 1: [$out]"
+    echo "$out" | grep -qE "^(clicked|sent|typed)" && fail "K14b AC3: desk $c with $v reported success: [$out]"
+  done
+done
+
+# ------------------------------------------------------------------ K14b AC4: an empty tree is a failure, not success
+out="$(STUB_TREE="" desk tree 2>&1)" && fail "K14b AC4: desk tree with no elements exits 0: [$out]"
+
 # ------------------------------------------------------------------ AC4 (after): the launched pid ended or was reused
 kill "$pid" 2>/dev/null; sleep 0.3
 : > "$LOG"
@@ -301,6 +429,15 @@ rm -f "$SF"
 desk launch -- sleep 64 >/dev/null 2>&1; pid="$(sed -n 's/^pid=//p' "$SF")"
 desk stop >/dev/null 2>&1 || fail "stop: desk stop failed"
 sleep 0.3; kill -0 "$pid" 2>/dev/null && fail "stop: the launched app $pid is still running after desk stop"
+
+# ------------------------------------------------------------------ K14b AC5: SIGKILL at once on macOS: the launchd hint
+out="$(desk launch -- sh -c 'kill -9 $$' 2>&1)"; code=$?
+[ $code = 1 ] || fail "K14b AC5: a launch killed at once exits $code, want 1: [$out]"
+echo "$out" | grep -q "macOS only lets launchd start apps in /System/Applications" || fail "K14b AC5: no launchd hint for exit 137 on macOS: [$out]"
+echo "$out" | grep -q "137" || fail "K14b AC5: the failure does not give the exit status 137: [$out]"
+out="$(desk launch -- sh -c 'exit 3' 2>&1)" && fail "K14b AC5: a command that ended at once was not a failure"
+echo "$out" | grep -q "launchd" && fail "K14b AC5: the launchd hint shows for an ordinary exit 3: [$out]"
+[ -e "$SF" ] && { fail "K14b AC5: a launch that ended at once left a session file"; rm -f "$SF"; }
 
 # ------------------------------------------------------------------ review fixes: planted state files, links, owners
 proj; SF="$D/.ade/desk/session"; mkdir -p "$D/.ade/desk"
@@ -391,6 +528,11 @@ TMPDIR="$T/tmp" desk stop >/dev/null 2>&1
 export DESK_OS=linux; unset DISPLAY; export STUB_WIN="777 30 40 640 480"
 proj
 out="$(desk check 2>&1)" || fail "linux: desk check with the tools present failed: [$out]"
+: > "$LOG"
+out="$(desk check --ask 2>&1)" || fail "K14b AC6 (linux): desk check --ask with the tools present failed: [$out]"
+logged "open " && fail "K14b AC6 (linux): desk check --ask opened something on Linux"
+out="$(DISPLAY=:0 desk launch -- sh -c 'kill -9 $$' 2>&1)" && fail "K14b AC5 (linux): a launch killed at once was not a failure"
+echo "$out" | grep -q "launchd" && fail "K14b AC5 (linux): the macOS launchd hint shows on Linux: [$out]"
 out="$(desk launch -- sleep 66 2>&1)" || fail "linux: desk launch failed: [$out]"
 for _ in 1 2 3 4 5 6 7 8 9 10; do logged "xvfb-run [-a]" && break; sleep 0.2; done   # the app starts in the background
 logged "xvfb-run [-a]" || fail "linux: with no DISPLAY, launch did not run the app under xvfb-run: [$(cat "$LOG")]"

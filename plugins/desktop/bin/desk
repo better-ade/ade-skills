@@ -7,9 +7,11 @@
 # for the tree. Windows: not supported yet.
 # State: <repo>/.ade/desk/session inside a git repository (git-ignored), else $TMPDIR/desk-<uid>/session. It is read as
 # key=value lines, never sourced. Evidence: <repo>/.ade/evidence/<UTC date>/<HHMMSS>-<name>.png and .txt, the layout
-# of ade shot. Exit: 0 done, 1 failed, 2 usage, 3 refused.
+# of ade shot. Exit: 0 done, 1 failed, 2 usage, 3 refused. On macOS, tree, click, key and type need Accessibility and
+# refuse without it (cliclick would drop the events and still exit 0); desk check --ask shows macOS's own prompts and
+# opens the System Settings panes, and the owner clicks: desk never changes a permission itself.
 set -u
-USAGE="usage: desk check
+USAGE="usage: desk check [--ask]      (--ask: show macOS's own permission prompts and open the panes)
        desk launch -- <command> [args...]
        desk wait [--timeout SECONDS]
        desk tree
@@ -103,17 +105,46 @@ function run(argv) {
     });
     return out.join('\n');
   }
-  if (act === 'at') {   // the owner pid of the topmost visible window at the point x, y (any layer), or 0
+  if (act === 'askscreen') {   // macOS's own Screen Recording prompt; the owner answers it
     ObjC.import('CoreGraphics');
+    ObjC.bindFunction('CGRequestScreenCaptureAccess', ['bool', []]);
+    return 'screen=' + ($.CGRequestScreenCaptureAccess() ? 1 : 0);
+  }
+  if (act === 'askax') {   // macOS's own Accessibility prompt; the owner answers it
+    ObjC.import('ApplicationServices');
+    ObjC.bindFunction('AXIsProcessTrustedWithOptions', ['bool', ['id']]);
+    return 'ax=' + ($.AXIsProcessTrustedWithOptions($({AXTrustedCheckOptionPrompt: true})) ? 1 : 0);
+  }
+  if (act === 'at') {   // every window at the point x, y, front to back: pid layer visible covers-a-display bundle-id
+    ObjC.import('CoreGraphics'); ObjC.import('AppKit');
     var all = ObjC.deepUnwrap(ObjC.castRefToObject($.CGWindowListCopyWindowInfo(
       $.kCGWindowListOptionOnScreenOnly | $.kCGWindowListExcludeDesktopElements, 0))) || [];
-    var x = nums[0], y = nums[1];
+    var x = nums[0], y = nums[1], disp = [], out = [];
+    try {
+      $.NSScreen.screens.js.forEach(function (s) {
+        var d = $.CGDisplayBounds(s.deviceDescription.objectForKey('NSScreenNumber').js);
+        disp.push([d.origin.x, d.origin.y, d.size.width, d.size.height]);
+      });
+    } catch (e) {}
     for (var i = 0; i < all.length; i++) {
       var w = all[i], b = w.kCGWindowBounds;
-      if (!b || w.kCGWindowAlpha === 0) continue;
-      if (x >= b.X && x < b.X + b.Width && y >= b.Y && y < b.Y + b.Height) return String(w.kCGWindowOwnerPID);
+      if (!b || !(x >= b.X && x < b.X + b.Width && y >= b.Y && y < b.Y + b.Height)) continue;
+      var full = disp.some(function (d) {
+        return b.X <= d[0] && b.Y <= d[1] && b.X + b.Width >= d[0] + d[2] && b.Y + b.Height >= d[1] + d[3];
+      }) ? 1 : 0;
+      var bid = '-';
+      try {
+        var a = $.NSRunningApplication.runningApplicationWithProcessIdentifier(w.kCGWindowOwnerPID);
+        if (a && !a.isNil() && !a.bundleIdentifier.isNil()) {
+          bid = String(a.bundleIdentifier.js).replace(/\s/g, '') || '-';
+          // com.apple.dock only for the Dock at its system path; another app claiming the id is reported as unknown
+          if (bid === 'com.apple.dock' && (a.bundleURL.isNil() || a.bundleURL.path.js !== '/System/Library/CoreServices/Dock.app')) bid = '-';
+        }
+      } catch (e) { bid = '-'; }
+      // visible unless its alpha is known to be 0: a missing alpha counts as visible
+      out.push([w.kCGWindowOwnerPID, w.kCGWindowLayer, w.kCGWindowAlpha === 0 ? 0 : 1, full, bid].join(' '));
     }
-    return '0';
+    return out.join('\n');
   }
   var se = Application('System Events');
   function front() { try { return se.processes.whose({frontmost: true})[0].unixId(); } catch (e) { return 0; } }
@@ -169,6 +200,35 @@ find_window() {   # 0 when a window of the launched app is on screen
   fi
   [[ "$WIN" =~ ^[0-9]+$ && "$WOWNER" =~ ^[0-9]+$ && "$WX" =~ ^-?[0-9]+$ && "$WY" =~ ^-?[0-9]+$ && "$WW" =~ ^[0-9]+$ && "$WH" =~ ^[0-9]+$ ]]
 }
+# the owner pid of the first window at the point that would take a click, or 0 when none is known. Read from jxa at's
+# lines (pid layer visible covers-a-display bundle-id). Passed over: one window only, the Dock's full-display overlay
+# (com.apple.dock at /System/Library/CoreServices/Dock.app, layer 20, visible, covering a whole display: on screen over
+# every app on macOS 26, and clicks pass through it), and at most once. Everything else, a second such window, an
+# alpha-0 window, the Dock's own bar, the menu bar, Notification Center, another app's full-screen window, or a line
+# desk cannot read, is the window that would take the click.
+at_owner() {
+  local p l v f b dock=0
+  while read -r p l v f b; do
+    [ -z "$p" ] && continue
+    [[ "$p" =~ ^[0-9]+$ && "$l" =~ ^-?[0-9]+$ ]] || { echo "$p"; return; }
+    [ $dock = 0 ] && [ "$b" = com.apple.dock ] && [ "$l" = 20 ] && [ "$v" = 1 ] && [ "$f" = 1 ] && { dock=1; continue; }
+    echo "$p"; return
+  done
+  echo 0
+}
+# macOS drops synthetic input and hides the tree without Accessibility, while cliclick still exits 0: check it first
+need_ax() {
+  [ "$OS" = mac ] || return 0
+  [ "$(jxa perms 2>/dev/null | sed -n 's/.*ax=\([01]\).*/\1/p')" = 1 ] \
+    || die 1 "Accessibility is not granted to the app this agent runs in, so macOS would drop the $1; run desk check --ask and ask the owner to allow it; nothing done"
+}
+cli() {   # cliclick; a warning (it prints one and drops the events without Accessibility) or a non-zero exit is a failure
+  local out; out="$(cliclick "$@" 2>&1)" \
+    || die 1 "cliclick failed: $(head -c 300 <<< "$out" | clean); not confirmed (Accessibility missing? run desk check)"
+  grep -qiE 'warning|accessibility|error' <<< "$out" \
+    && die 1 "cliclick did not confirm it ($(head -c 300 <<< "$out" | clean)); the input may have been dropped; run desk check"
+  return 0
+}
 need_window() { find_window || die 1 "no window of the launched app (pid $S_PID) is on screen; run desk wait"; }
 raise() {   # bring the app's window to the front and confirm it is in front; refuse otherwise
   local f
@@ -184,7 +244,8 @@ raise() {   # bring the app's window to the front and confirm it is in front; re
 
 # ------------------------------------------------------------------ commands
 cmd_check() {
-  local miss=0 have
+  local miss=0 have ask=0
+  case "${1:-}" in --ask) [ $# = 1 ] || die 2 "$USAGE"; ask=1 ;; "") ;; *) die 2 "$USAGE" ;; esac
   case "$OS" in
     other) echo "os: $(uname -s 2>/dev/null) (${DESK_OS:-}): not supported yet (macOS and Linux only)"; return 2 ;;
     mac)
@@ -205,6 +266,26 @@ cmd_check() {
       if [ "$ax" != 1 ]; then
         echo "  The owner turns on $who in System Settings → Privacy & Security → Accessibility,"
         echo "  then quits and reopens it. Needed for desk tree, click, key and type."
+      fi
+      if [ "$sr" != 1 ] || [ "$ax" != 1 ]; then
+        if [ $ask = 1 ]; then
+          # macOS's own prompts, and the panes opened: the owner reads them and clicks; desk changes nothing
+          local pane="x-apple.systempreferences:com.apple.preference.security?Privacy_"
+          echo "Asking: macOS shows its own prompt, and System Settings opens at the pane."
+          if [ "$sr" != 1 ]; then
+            jxa askscreen >/dev/null 2>&1
+            open "${pane}ScreenCapture" >/dev/null 2>&1 || echo "  (System Settings did not open; open Privacy & Security → Screen Recording)"
+            echo "  Screen Recording: turn on $who in the pane that opened (or allow it in the prompt)."
+          fi
+          if [ "$ax" != 1 ]; then
+            jxa askax >/dev/null 2>&1
+            open "${pane}Accessibility" >/dev/null 2>&1 || echo "  (System Settings did not open; open Privacy & Security → Accessibility)"
+            echo "  Accessibility: turn on $who in the pane that opened (or allow it in the prompt)."
+          fi
+          echo "  Then quit and reopen $who, and run desk check again."
+        else
+          echo "  To ask: desk check --ask (shows macOS's own prompt and opens the pane; the owner clicks)."
+        fi
       fi
       [ $miss = 0 ] || echo "desk never changes these settings itself; ask the owner."
       ;;
@@ -249,7 +330,12 @@ cmd_launch() {
   pid=$!
   sleep 0.1
   local st; st="$(start_of "$pid")"
-  [ -n "$st" ] || die 1 "the command ended at once; see $STATE/app.log"
+  if [ -z "$st" ]; then
+    local ec=0 hint=""; wait "$pid" 2>/dev/null || ec=$?
+    # Ventura and later SIGKILL an app in /System/Applications started by anything but launchd (launch constraints)
+    [ "$OS" = mac ] && [ "$ec" = 137 ] && hint="; macOS killed it (SIGKILL): macOS only lets launchd start apps in /System/Applications; desk drives apps you build or install elsewhere"
+    die 1 "the command ended at once (exit $ec)$hint; see $STATE/app.log"
+  fi
   fresh "$SF"
   printf 'pid=%s\nstart=%s\ncmd=%s\ndisplay=%s\n' "$pid" "$st" "$cmd" "${DISPLAY:-}" >> "$SF"
   echo "launched pid $pid: $cmd (output: $STATE/app.log); next: desk wait"
@@ -271,7 +357,7 @@ cmd_wait() {
 clean() { LC_ALL=C tr -d '\000-\010\013-\037\177' | tr '\n' ' '; }   # for one field: no control characters
 cmd_tree() {
   [ $# = 0 ] || die 2 "$USAGE"
-  need_app; need_window
+  need_app; need_ax "tree (it would come back empty)"; need_window
   local raw
   if [ "$OS" = mac ]; then
     raw="$(jxa tree "$WOWNER" 2>&1)" || die 1 "cannot read the window's elements (Accessibility missing? run desk check): $(head -c 300 <<< "$raw" | clean)"
@@ -298,6 +384,7 @@ for i in range(d.get_child_count()):
         for j in range(app.get_child_count()): walk(app.get_child_at_index(j), 0)
 ' $(pids) 2>&1)" || die 1 "cannot read the window's elements (AT-SPI missing? run desk check)"
   fi
+  [ -n "$raw" ] || die 1 "no elements read from the window (Accessibility or AT-SPI missing? run desk check)"
   # each element: role, title, x, y, w, h; positions relative to the window, so they go straight to desk click
   awk -F '\t' -v ox="$WX" -v oy="$WY" 'NF >= 6 {
       t = $2; for (i = 3; i <= NF - 4; i++) t = t " " $i
@@ -310,16 +397,17 @@ for i in range(d.get_child_count()):
 cmd_click() {
   [ $# = 2 ] || die 2 "$USAGE"
   [[ "$1" =~ ^[0-9]{1,5}$ && "$2" =~ ^[0-9]{1,5}$ ]] || die 2 "desk click takes two whole numbers, x and y inside the window"
-  need_app; need_window
+  need_app; need_ax click; need_window
   local x=$((10#$1)) y=$((10#$2))
   [ $x -lt "$WW" ] && [ $y -lt "$WH" ] || refuse "$x,$y is outside the launched app's window (${WW}x$WH); nothing clicked"
   raise
   if [ "$OS" = mac ]; then
     # the topmost window at the point must be the launched app's: a floating panel or a notification of another app
     # over it would take the click
-    local at; at="$(jxa at $((WX + x)) $((WY + y)) "$WOWNER" 2>/dev/null)"
-    grep -qx -- "$at" <<< "$(pids)" || refuse "another app's window (pid ${at:-unknown}) is over $x,$y; nothing clicked"
-    cliclick "c:$((WX + x)),$((WY + y))"
+    local at; at="$(jxa at $((WX + x)) $((WY + y)) "$WOWNER" 2>/dev/null | at_owner)"
+    [[ "$at" =~ ^[1-9][0-9]*$ ]] && grep -qx -- "$at" <<< "$(pids)" \
+      || refuse "another app's window (pid $([[ "$at" =~ ^[0-9]+$ ]] && echo "$at" || echo unknown)) is over $x,$y; nothing clicked"
+    cli "c:$((WX + x)),$((WY + y))"
   else
     # the same check on X11: the window under the pointer must be the launched app's
     xdotool mousemove --sync $((WX + x)) $((WY + y)) || die 1 "the pointer did not move"
@@ -356,13 +444,13 @@ arrow-up|arrow-down|arrow-left|arrow-right|f[1-9]|f1[0-2]) kind=named ;;
     *) refuse "unknown key '$key'; nothing sent" ;;
   esac
   case "$k" in escape) k=esc ;; backspace) k=delete ;; up|down|left|right) k="arrow-$k" ;; esac
-  need_app; need_window; raise
+  need_app; need_ax key; need_window; raise
   if [ "$OS" = mac ]; then
     local args=() ml; ml="$(IFS=,; echo "${mods[*]:-}")"
     [ -n "$ml" ] && args+=("kd:$ml")
     if [ $kind = named ]; then args+=("kp:$k"); else args+=("t:$k"); fi
     [ -n "$ml" ] && args+=("ku:$ml")
-    cliclick "${args[@]}" || die 1 "the key failed"
+    cli "${args[@]}"
   else
     local xk xm=()
     for m in "${mods[@]:-}"; do case "$m" in cmd) xm+=(super) ;; "") ;; *) xm+=("$m") ;; esac; done
@@ -413,8 +501,8 @@ cmd_type() {
     0) ;; 10) refuse "the text looks like a key or token; desk never types a secret, the owner types it; nothing typed" ;;
     *) refuse "cannot check the text for secrets (python3 missing?); nothing typed" ;;
   esac
-  need_app; need_window; raise
-  if [ "$OS" = mac ]; then cliclick "t:$text"
+  need_app; need_ax text; need_window; raise
+  if [ "$OS" = mac ]; then cli "t:$text"
   else xdotool type --delay 20 -- "$text"; fi || die 1 "typing failed"
   echo "typed ${#text} characters into window $WIN"
 }

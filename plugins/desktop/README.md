@@ -7,7 +7,7 @@ Bash tool's `PATH` while the plugin is enabled.
 
 | Command | Does |
 |---|---|
-| `desk check` | the OS, the tools, and on macOS whether Screen Recording and Accessibility are granted; exits non-zero when something is missing, naming the System Settings → Privacy & Security pane the owner turns on |
+| `desk check [--ask]` | the OS, the tools, and on macOS whether Screen Recording and Accessibility are granted; exits non-zero when something is missing, naming the System Settings → Privacy & Security pane the owner turns on. `--ask` also shows macOS's own prompt for each missing one and opens its pane |
 | `desk launch -- <cmd>` | starts the command and records its pid; refuses while an app is still running |
 | `desk wait [--timeout S]` | waits (30 s by default) for a window of that pid or its children |
 | `desk tree` | the window's elements, one line each: role, title, x, y, w, h (relative to the window) |
@@ -37,8 +37,22 @@ a file someone else owns or others can write, pid 1, or a pid of another user. `
 `.ade/desk/` or `.ade/evidence/` (a planted one is removed or refused), and refuses a launch command that holds a key.
 
 **macOS permissions.** The app the agent runs in (its terminal or editor) needs Screen Recording (for `desk shot`) and
-Accessibility (for `tree`, `click`, `key`, `type`). Only the owner turns them on, in System Settings → Privacy &
-Security; `desk check` says which, and `desk` never changes them.
+Accessibility (for `tree`, `click`, `key`, `type`). Without Accessibility macOS drops the input while `cliclick` still
+exits 0, so `desk` checks first and refuses (exit 1); a `cliclick` warning or failure is a failure too. Only the owner
+turns them on: `desk check` says which, and `desk check --ask` asks, through macOS's own prompts
+(`CGRequestScreenCaptureAccess`, `AXIsProcessTrustedWithOptions` with the prompt option) and by opening the
+Privacy & Security pane; the owner turns the app on, then must quit and reopen it. `desk` never changes the settings
+itself.
+
+**Clicks and overlays.** On macOS the Dock keeps a full-display window at layer 20 over every app, which clicks pass
+through; the check of the window under the point skips that one window, once (the Dock's own, from
+`/System/Library/CoreServices/Dock.app`, at layer 20, covering a whole display) and nothing else, so the menu bar,
+Notification Center, the Dock's own bar, a second such window, a window with alpha 0 and any other app's window still
+refuse the click. Don't open Mission Control while desk drives an app: its clicks may land there.
+
+**Apps in /System/Applications.** Since Ventura, macOS lets only launchd start the apps in `/System/Applications`
+(TextEdit, Calculator); started directly they are killed at once (SIGKILL, exit 137), with or without `desk`. `desk
+launch` says so. `desk` drives apps you build or install elsewhere.
 
 **Secrets.** `desk type` refuses text holding a key shape from ade-brain's `bin/paste-guard` (its `KEYS` list; this
 repo has no list of its own, so the shapes are copied unchanged and change only with it).
