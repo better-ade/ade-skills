@@ -45,9 +45,10 @@ Privacy & Security pane; the owner turns the app on, then must quit and reopen i
 itself.
 
 **Clicks and overlays.** On macOS the Dock keeps a full-display window at layer 20 over every app, which clicks pass
-through; the check of the window under the point skips that one window (the Dock's, at layer 20, covering a whole
-display) and nothing else, so the menu bar, Notification Center, the Dock's own bar and any other app's window still
-refuse the click.
+through; the check of the window under the point skips that one window, once (the Dock's own, from
+`/System/Library/CoreServices/Dock.app`, at layer 20, covering a whole display) and nothing else, so the menu bar,
+Notification Center, the Dock's own bar, a second such window, a window with alpha 0 and any other app's window still
+refuse the click. Don't open Mission Control while desk drives an app: its clicks may land there.
 
 **Apps in /System/Applications.** Since Ventura, macOS lets only launchd start the apps in `/System/Applications`
 (TextEdit, Calculator); started directly they are killed at once (SIGKILL, exit 137), with or without `desk`. `desk

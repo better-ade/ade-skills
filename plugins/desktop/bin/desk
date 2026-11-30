@@ -135,9 +135,14 @@ function run(argv) {
       var bid = '-';
       try {
         var a = $.NSRunningApplication.runningApplicationWithProcessIdentifier(w.kCGWindowOwnerPID);
-        if (a && !a.isNil() && !a.bundleIdentifier.isNil()) bid = String(a.bundleIdentifier.js).replace(/\s/g, '') || '-';
-      } catch (e) {}
-      out.push([w.kCGWindowOwnerPID, w.kCGWindowLayer, w.kCGWindowAlpha > 0 ? 1 : 0, full, bid].join(' '));
+        if (a && !a.isNil() && !a.bundleIdentifier.isNil()) {
+          bid = String(a.bundleIdentifier.js).replace(/\s/g, '') || '-';
+          // com.apple.dock only for the Dock at its system path; another app claiming the id is reported as unknown
+          if (bid === 'com.apple.dock' && (a.bundleURL.isNil() || a.bundleURL.path.js !== '/System/Library/CoreServices/Dock.app')) bid = '-';
+        }
+      } catch (e) { bid = '-'; }
+      // visible unless its alpha is known to be 0: a missing alpha counts as visible
+      out.push([w.kCGWindowOwnerPID, w.kCGWindowLayer, w.kCGWindowAlpha === 0 ? 0 : 1, full, bid].join(' '));
     }
     return out.join('\n');
   }
@@ -196,17 +201,17 @@ find_window() {   # 0 when a window of the launched app is on screen
   [[ "$WIN" =~ ^[0-9]+$ && "$WOWNER" =~ ^[0-9]+$ && "$WX" =~ ^-?[0-9]+$ && "$WY" =~ ^-?[0-9]+$ && "$WW" =~ ^[0-9]+$ && "$WH" =~ ^[0-9]+$ ]]
 }
 # the owner pid of the first window at the point that would take a click, or 0 when none is known. Read from jxa at's
-# lines (pid layer visible covers-a-display bundle-id). Passed over: a window with alpha 0, and the Dock's full-display
-# overlay (com.apple.dock, layer 20, covering a whole display: on screen over every app on macOS 26, and clicks pass
-# through it). Everything else, the Dock's own bar, the menu bar, Notification Center, another app's full-screen
-# window, or a line desk cannot read, is the window that would take the click.
+# lines (pid layer visible covers-a-display bundle-id). Passed over: one window only, the Dock's full-display overlay
+# (com.apple.dock at /System/Library/CoreServices/Dock.app, layer 20, visible, covering a whole display: on screen over
+# every app on macOS 26, and clicks pass through it), and at most once. Everything else, a second such window, an
+# alpha-0 window, the Dock's own bar, the menu bar, Notification Center, another app's full-screen window, or a line
+# desk cannot read, is the window that would take the click.
 at_owner() {
-  local p l v f b
+  local p l v f b dock=0
   while read -r p l v f b; do
     [ -z "$p" ] && continue
     [[ "$p" =~ ^[0-9]+$ && "$l" =~ ^-?[0-9]+$ ]] || { echo "$p"; return; }
-    [ "$v" = 0 ] && continue
-    [ "$b" = com.apple.dock ] && [ "$l" = 20 ] && [ "$v" = 1 ] && [ "$f" = 1 ] && continue
+    [ $dock = 0 ] && [ "$b" = com.apple.dock ] && [ "$l" = 20 ] && [ "$v" = 1 ] && [ "$f" = 1 ] && { dock=1; continue; }
     echo "$p"; return
   done
   echo 0

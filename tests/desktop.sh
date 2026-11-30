@@ -76,6 +76,15 @@ sk = read(f"{P}/skills/desktop/SKILL.md"); rd = read(f"{P}/README.md"); src = re
 # K14b AC6: desk only asks; it never writes a privacy setting itself
 for w in ("tccutil", "defaults write", "TCC.db", "sqlite3"):
     if w in src: bad.append(f"K14b AC6: bin/desk mentions {w} (desk never changes a permission)")
+# K14b AC1: com.apple.dock is reported only for the Dock at its system path, not any app claiming the bundle id
+if not re.search(r"bundleURL[^\n]*\n?[^\n]*/System/Library/CoreServices/Dock\.app", src):
+    bad.append("K14b AC1: the at action does not check the Dock's bundleURL is /System/Library/CoreServices/Dock.app")
+if re.search(r"if \(a && !a\.isNil\(\) && !a\.bundleIdentifier\.isNil\(\)\) bid = ", src):
+    bad.append("K14b AC1: the at action still reports any app's bundle id unchecked")
+# K14b AC7 (fix round): Mission Control
+for name, text in (("SKILL.md", sk), ("README", rd)):
+    if "Don't open Mission Control while desk drives an app: its clicks may land there." not in re.sub(r"\s+", " ", text):
+        bad.append(f"K14b AC7: {name} does not warn against opening Mission Control")
 # K14b AC7: the skill runs the ask, then stops and waits; never reports an action not confirmed by exit 0
 flat = re.sub(r"\s+", " ", sk)
 if not re.search(r"desk check --ask[^.]*then stop[^.]*\bwait", flat, re.I):
@@ -349,7 +358,13 @@ dock="667 20 1 1 com.apple.dock"
 out="$(STUB_AT="$dock\n$pid 0 1 0 -\n" desk click 10 20 2>&1)" || fail "K14b AC1: the Dock's full-screen window blocked a click: [$out]"
 logged "cliclick [c:110,220]" || fail "K14b AC1: no click sent past the Dock's full-screen window: [$(cat "$LOG")]"
 : > "$LOG"
-out="$(STUB_AT="900 0 0 0 com.example.ghost\n$pid 0 1 0 -\n" desk click 10 20 2>&1)" || fail "K14b AC1: an invisible window (alpha 0) blocked a click: [$out]"
+# fix round: an alpha-0 window is not passed over (only the Dock's overlay is), and at most one Dock overlay is
+: > "$LOG"
+out="$(STUB_AT="900 0 0 0 com.example.ghost\n$pid 0 1 0 -\n" desk click 10 20 2>&1)" && fail "K14b AC1: an alpha-0 window over the point did not block the click"
+logged cliclick && fail "K14b AC1: cliclick ran under an alpha-0 window"
+: > "$LOG"
+out="$(STUB_AT="$dock\n$dock\n$pid 0 1 0 -\n" desk click 10 20 2>&1)" && fail "K14b AC1: a second Dock overlay window was passed over too"
+logged cliclick && fail "K14b AC1: cliclick ran under two Dock overlay windows"
 # real overlays still block: Notification Center, the menu bar, the Dock's own bar, a full-display layer-20 window of
 # another app, the Dock's full-display window at another layer, a window desk cannot describe
 for cover in "766 25 1 0 com.apple.notificationcenterui" "406 24 1 0 -" "667 20 1 0 com.apple.dock" \
