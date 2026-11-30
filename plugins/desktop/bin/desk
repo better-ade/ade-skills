@@ -1,0 +1,481 @@
+#!/bin/bash
+# desk (story K14): launch one desktop app, read its window, click, key and type in it, capture it, stop it.
+# Every action targets the app this session launched (its pid and that pid's children), raised to the front and
+# confirmed in front first; anything else is refused. Captures are of that app's window, by id, never the whole screen.
+# Backends by uname (DESK_OS=mac|linux overrides it, for the tests): macOS screencapture -l, osascript (JXA, numbers
+# only as arguments, never text), cliclick; Linux xdotool, import or scrot, xvfb-run when there is no display, AT-SPI
+# for the tree. Windows: not supported yet.
+# State: <repo>/.ade/desk/session inside a git repository (git-ignored), else $TMPDIR/desk-<uid>/session. It is read as
+# key=value lines, never sourced. Evidence: <repo>/.ade/evidence/<UTC date>/<HHMMSS>-<name>.png and .txt, the layout
+# of ade shot. Exit: 0 done, 1 failed, 2 usage, 3 refused.
+set -u
+USAGE="usage: desk check
+       desk launch -- <command> [args...]
+       desk wait [--timeout SECONDS]
+       desk tree
+       desk click <x> <y>          (relative to the window's top-left corner)
+       desk key <keys>             (e.g. cmd+shift+c, return, esc, tab, arrow-down)
+       desk type [--] <text>
+       desk shot [--name NAME]
+       desk stop"
+die() { local c="$1"; shift; echo "desk: $*" >&2; exit "$c"; }
+refuse() { die 3 "$*"; }
+
+case "${DESK_OS:-$(uname -s 2>/dev/null)}" in
+  mac|Darwin) OS=mac ;; linux|Linux) OS=linux ;; *) OS=other ;;
+esac
+
+# ------------------------------------------------------------------ where state lives
+ROOT="$(git rev-parse --show-toplevel 2>/dev/null)" || ROOT=""
+if [ -n "$ROOT" ]; then STATE="$ROOT/.ade/desk"; else STATE="${TMPDIR:-/tmp}"; STATE="${STATE%/}/desk-$(id -u)"; fi
+SF="$STATE/session"
+state_dir() {
+  [ -L "$STATE" ] && die 1 "$STATE is a link; not using it"
+  mkdir -p "$STATE" 2>/dev/null && chmod 700 "$STATE" || die 1 "cannot create $STATE"
+  [ -O "$STATE" ] || die 1 "$STATE is not yours; not using it"
+  [ -n "$ROOT" ] && fresh "$STATE/.gitignore" && echo '*' >> "$STATE/.gitignore"
+  return 0
+}
+fresh() {   # a new, empty file of desk's own: whatever was at the path (a planted link) is removed, never followed
+  rm -f "$1" 2>/dev/null && (umask 077; set -C; : > "$1") 2>/dev/null || die 1 "cannot create $1"
+}
+
+# ------------------------------------------------------------------ the session: pid, its start time, command
+S_PID=""; S_START=""; S_CMD=""; S_DISPLAY=""
+start_of() { ps -o lstart= -p "$1" 2>/dev/null | sed 's/^ *//; s/ *$//'; }
+read_session() {   # 0: a session was read; 1: none; refuses a file that is not desk's
+  [ -L "$STATE" ] && refuse "$STATE is a link; remove it"
+  [ -L "$SF" ] && refuse "the session file $SF is a link; remove it"
+  [ -e "$SF" ] || return 1
+  [ -f "$SF" ] || refuse "the session file $SF is not a file; remove it"
+  [ -O "$STATE" ] || refuse "$STATE is not yours; remove it"
+  [ -O "$SF" ] || refuse "the session file $SF is not yours; remove it"
+  local k v m; m="$(ls -ld "$SF")"
+  [ "${m:5:1}" = w ] || [ "${m:8:1}" = w ] && refuse "the session file $SF can be written by others; remove it"
+  while IFS='=' read -r k v; do
+    case "$k" in
+      pid) S_PID="$v" ;; start) S_START="$v" ;; cmd) S_CMD="$v" ;; display) S_DISPLAY="$v" ;;
+      "") ;; *) refuse "the session file $SF is not desk's (key $k); remove it" ;;
+    esac
+  done < "$SF"
+  [[ "$S_PID" =~ ^[1-9][0-9]{0,9}$ ]] && [ "$S_PID" -gt 1 ] || refuse "the session file $SF has no valid pid; remove it"
+  local u; u="$(ps -o uid= -p "$S_PID" 2>/dev/null | tr -d ' ')"   # empty: the process has ended
+  [ -z "$u" ] || [ "$u" = "$(id -u)" ] || refuse "the session file $SF names pid $S_PID, a process of another user; remove it"
+  [ -z "$S_DISPLAY" ] || [[ "$S_DISPLAY" =~ ^:[0-9]{1,4}(\.[0-9]{1,2})?$ ]] || refuse "the session file $SF has a bad display; remove it"
+  return 0
+}
+alive() { kill -0 "$S_PID" 2>/dev/null && [ -n "$S_START" ] && [ "$(start_of "$S_PID")" = "$S_START" ]; }
+need_app() {
+  read_session || refuse "no app launched in this session; run: desk launch -- <command>"
+  alive || refuse "the launched app (pid $S_PID: $S_CMD) has ended; run desk stop, then desk launch again"
+  if [ "$OS" = linux ]; then
+    [ -z "$S_DISPLAY" ] && [ -s "$STATE/display" ] && S_DISPLAY="$(head -c 16 "$STATE/display")" \
+      && { [[ "$S_DISPLAY" =~ ^:[0-9]{1,4}(\.[0-9]{1,2})?$ ]] || refuse "bad display in $STATE/display"; }
+    [ -n "$S_DISPLAY" ] && export DISPLAY="$S_DISPLAY"
+  fi
+  return 0
+}
+pids() {   # the launched pid and all its descendants, one per line
+  ps -A -o pid=,ppid= 2>/dev/null | awk -v root="$S_PID" '
+    { kids[$2] = kids[$2] " " $1 }
+    END { q[1] = root; n = 1; i = 1; while (i <= n) { p = q[i++]; print p; m = split(kids[p], a, " ");
+          for (j = 1; j <= m; j++) if (!(a[j] in seen)) { seen[a[j]] = 1; q[++n] = a[j] } } }'
+}
+
+# ------------------------------------------------------------------ macOS: one JXA script; argv is numbers only
+JXA=$(cat <<'JS'
+function run(argv) {
+  var act = argv[0], nums = argv.slice(1).map(Number);
+  if (act === 'perms') {
+    ObjC.import('CoreGraphics'); ObjC.import('ApplicationServices');
+    ObjC.bindFunction('CGPreflightScreenCaptureAccess', ['bool', []]);
+    return 'screen=' + ($.CGPreflightScreenCaptureAccess() ? 1 : 0) + ' ax=' + ($.AXIsProcessTrusted() ? 1 : 0);
+  }
+  if (act === 'windows') {
+    ObjC.import('CoreGraphics');
+    var list = ObjC.deepUnwrap(ObjC.castRefToObject($.CGWindowListCopyWindowInfo(
+      $.kCGWindowListOptionOnScreenOnly | $.kCGWindowListExcludeDesktopElements, 0))) || [];
+    var out = [];
+    list.forEach(function (w) {
+      var b = w.kCGWindowBounds;
+      if (w.kCGWindowLayer !== 0 || nums.indexOf(w.kCGWindowOwnerPID) < 0 || !b || b.Width < 2 || b.Height < 2) return;
+      out.push([w.kCGWindowNumber, w.kCGWindowOwnerPID, Math.round(b.X), Math.round(b.Y), Math.round(b.Width), Math.round(b.Height)].join(' '));
+    });
+    return out.join('\n');
+  }
+  if (act === 'at') {   // the owner pid of the topmost visible window at the point x, y (any layer), or 0
+    ObjC.import('CoreGraphics');
+    var all = ObjC.deepUnwrap(ObjC.castRefToObject($.CGWindowListCopyWindowInfo(
+      $.kCGWindowListOptionOnScreenOnly | $.kCGWindowListExcludeDesktopElements, 0))) || [];
+    var x = nums[0], y = nums[1];
+    for (var i = 0; i < all.length; i++) {
+      var w = all[i], b = w.kCGWindowBounds;
+      if (!b || w.kCGWindowAlpha === 0) continue;
+      if (x >= b.X && x < b.X + b.Width && y >= b.Y && y < b.Y + b.Height) return String(w.kCGWindowOwnerPID);
+    }
+    return '0';
+  }
+  var se = Application('System Events');
+  function front() { try { return se.processes.whose({frontmost: true})[0].unixId(); } catch (e) { return 0; } }
+  if (act === 'raise') {
+    var pid = nums[0];
+    ObjC.import('AppKit');
+    var app = $.NSRunningApplication.runningApplicationWithProcessIdentifier(pid);
+    if (app && !app.isNil()) app.activateWithOptions($.NSApplicationActivateIgnoringOtherApps);
+    delay(0.3);
+    if (front() !== pid) { try { se.processes.whose({unixId: pid})[0].frontmost = true; delay(0.3); } catch (e) {} }
+    return 'front=' + front();
+  }
+  if (act === 'tree') {
+    var p = se.processes.whose({unixId: nums[0]});
+    if (!p.length) return '';
+    var win = p[0].windows[0], els = [win], out = [];
+    try { els = els.concat(win.entireContents()); } catch (e) {}
+    els.slice(0, 2000).forEach(function (e) {
+      try {
+        var t = ''; try { t = e.title() || ''; } catch (x) {}
+        if (!t) { try { t = e.name() || ''; } catch (x) {} }
+        if (!t) { try { t = e.description() || ''; } catch (x) {} }
+        var pos = e.position(), sz = e.size();
+        out.push([e.role(), String(t).slice(0, 200), pos[0], pos[1], sz[0], sz[1]].join('\t'));
+      } catch (x) {}
+    });
+    return out.join('\n');
+  }
+  return '';
+}
+JS
+)
+jxa() { osascript -l JavaScript -e "$JXA" "$@"; }
+
+# ------------------------------------------------------------------ the window: WIN WOWNER WX WY WW WH
+WIN=""; WOWNER=""; WX=0; WY=0; WW=0; WH=0
+find_window() {   # 0 when a window of the launched app is on screen
+  local list line g
+  # shellcheck disable=SC2046
+  if [ "$OS" = mac ]; then
+    line="$(jxa windows $(pids) 2>/dev/null | head -1)"
+    read -r WIN WOWNER WX WY WW WH <<< "$line" || true
+  else
+    WIN=""
+    for p in $(pids); do
+      list="$(xdotool search --onlyvisible --pid "$p" 2>/dev/null | head -1)"
+      [ -n "$list" ] && { WIN="$list"; WOWNER="$p"; break; }
+    done
+    [ -n "$WIN" ] || return 1
+    g="$(xdotool getwindowgeometry --shell "$WIN" 2>/dev/null)"
+    WX="$(sed -n 's/^X=//p' <<< "$g")"; WY="$(sed -n 's/^Y=//p' <<< "$g")"
+    WW="$(sed -n 's/^WIDTH=//p' <<< "$g")"; WH="$(sed -n 's/^HEIGHT=//p' <<< "$g")"
+  fi
+  [[ "$WIN" =~ ^[0-9]+$ && "$WOWNER" =~ ^[0-9]+$ && "$WX" =~ ^-?[0-9]+$ && "$WY" =~ ^-?[0-9]+$ && "$WW" =~ ^[0-9]+$ && "$WH" =~ ^[0-9]+$ ]]
+}
+need_window() { find_window || die 1 "no window of the launched app (pid $S_PID) is on screen; run desk wait"; }
+raise() {   # bring the app's window to the front and confirm it is in front; refuse otherwise
+  local f
+  if [ "$OS" = mac ]; then
+    f="$(jxa raise "$WOWNER" 2>/dev/null)"
+    [ "$f" = "front=$WOWNER" ] || refuse "another app is in front (${f:-unknown}), not the launched app (pid $WOWNER); nothing done. If Accessibility is missing, run desk check"
+  else
+    xdotool windowactivate --sync "$WIN" >/dev/null 2>&1 || xdotool windowfocus --sync "$WIN" >/dev/null 2>&1
+    f="$(xdotool getactivewindow 2>/dev/null)"; [ "$f" = "$WIN" ] || f="$(xdotool getwindowfocus 2>/dev/null)"
+    [ "$f" = "$WIN" ] || refuse "another window is in front (${f:-unknown}), not the launched app's window $WIN; nothing done"
+  fi
+}
+
+# ------------------------------------------------------------------ commands
+cmd_check() {
+  local miss=0 have
+  case "$OS" in
+    other) echo "os: $(uname -s 2>/dev/null) (${DESK_OS:-}): not supported yet (macOS and Linux only)"; return 2 ;;
+    mac)
+      echo "os: macOS"
+      for t in screencapture osascript cliclick; do
+        if command -v "$t" >/dev/null 2>&1; then echo "tool $t: present"
+        else echo "tool $t: missing"; miss=1; [ "$t" = cliclick ] && echo "  install it: brew install cliclick (ask the owner first)"; fi
+      done
+      local p sr ax who="${TERM_PROGRAM:-the app this agent runs in (its terminal or editor)}"
+      p="$(jxa perms 2>/dev/null)"
+      sr="$(sed -n 's/.*screen=\([01]\).*/\1/p' <<< "$p")"; ax="$(sed -n 's/.*ax=\([01]\).*/\1/p' <<< "$p")"
+      if [ "$sr" = 1 ]; then echo "Screen Recording: granted"; else echo "Screen Recording: missing"; miss=1; fi
+      if [ "$ax" = 1 ]; then echo "Accessibility: granted"; else echo "Accessibility: missing"; miss=1; fi
+      if [ "$sr" != 1 ]; then
+        echo "  The owner turns on $who in System Settings → Privacy & Security → Screen Recording"
+        echo "  (\"Screen & System Audio Recording\" on macOS 15 and later), then quits and reopens it. Needed for desk shot."
+      fi
+      if [ "$ax" != 1 ]; then
+        echo "  The owner turns on $who in System Settings → Privacy & Security → Accessibility,"
+        echo "  then quits and reopens it. Needed for desk tree, click, key and type."
+      fi
+      [ $miss = 0 ] || echo "desk never changes these settings itself; ask the owner."
+      ;;
+    linux)
+      echo "os: Linux"
+      [ "${XDG_SESSION_TYPE:-}" = wayland ] && echo "  note: a Wayland session; xdotool reaches only X11 (XWayland) windows"
+      if command -v xdotool >/dev/null 2>&1; then echo "tool xdotool: present"; else echo "tool xdotool: missing"; miss=1; fi
+      have=""; for t in import scrot; do command -v "$t" >/dev/null 2>&1 && { have="$t"; break; }; done
+      if [ -n "$have" ]; then echo "tool capture: $have"; else echo "tool capture: missing (ImageMagick import, or scrot)"; miss=1; fi
+      if [ -n "${DISPLAY:-}" ]; then echo "display: $DISPLAY"
+      elif command -v xvfb-run >/dev/null 2>&1; then echo "display: none; desk launch runs the app under xvfb-run"
+      else echo "display: none, and xvfb-run is missing"; miss=1; fi
+      if (cd / && python3 -c 'import gi; gi.require_version("Atspi", "2.0"); from gi.repository import Atspi') >/dev/null 2>&1
+      then echo "AT-SPI: present (desk tree)"; else echo "AT-SPI: missing (desk tree unavailable; python3-gi and gir1.2-atspi-2.0)"; fi
+      [ $miss = 0 ] || echo "Missing tools are installed by the owner; desk installs nothing."
+      ;;
+  esac
+  return $miss
+}
+
+cmd_launch() {
+  [ "${1:-}" = -- ] || die 2 "$USAGE"; shift
+  [ $# -ge 1 ] || die 2 "$USAGE"
+  [ "$OS" = other ] && die 1 "this OS is not supported yet"
+  looks_secret "$*"; case $? in
+    0) ;; 10) refuse "the command looks like it holds a key or token; pass secrets through the environment, never the command line; nothing launched" ;;
+    *) refuse "cannot check the command for secrets (python3 missing?); nothing launched" ;;
+  esac
+  state_dir
+  if read_session; then
+    alive && refuse "an app is already running in this session (pid $S_PID: $S_CMD); run desk stop first"
+  fi
+  local cmd pid; cmd="$(printf '%q ' "$@")"; cmd="${cmd% }"; cmd="${cmd//$'\n'/ }"
+  rm -f "$STATE/display" 2>/dev/null; fresh "$STATE/app.log"
+  if [ "$OS" = linux ] && [ -z "${DISPLAY:-}" ]; then
+    command -v xvfb-run >/dev/null 2>&1 || die 1 "no display and no xvfb-run; run desk check"
+    xvfb-run -a -s "-screen 0 1440x900x24" sh -c 'printf %s "$DISPLAY" > "$0"; exec "$@"' "$STATE/display" "$@" \
+      < /dev/null >> "$STATE/app.log" 2>&1 &
+  else
+    "$@" < /dev/null >> "$STATE/app.log" 2>&1 &
+  fi
+  pid=$!
+  sleep 0.1
+  local st; st="$(start_of "$pid")"
+  [ -n "$st" ] || die 1 "the command ended at once; see $STATE/app.log"
+  fresh "$SF"
+  printf 'pid=%s\nstart=%s\ncmd=%s\ndisplay=%s\n' "$pid" "$st" "$cmd" "${DISPLAY:-}" >> "$SF"
+  echo "launched pid $pid: $cmd (output: $STATE/app.log); next: desk wait"
+}
+
+cmd_wait() {
+  local t=30
+  case "${1:-}" in --timeout) [[ "${2:-}" =~ ^[0-9]{1,4}$ ]] || die 2 "$USAGE"; t="$2" ;; "") ;; *) die 2 "$USAGE" ;; esac
+  need_app
+  local end=$(( $(date +%s) + t ))
+  while :; do
+    find_window && { echo "window $WIN of pid $WOWNER at $WX,$WY size ${WW}x$WH"; return 0; }
+    alive || die 1 "the launched app (pid $S_PID) ended before it showed a window; see $STATE/app.log"
+    [ "$(date +%s)" -lt "$end" ] || die 1 "no window of the launched app (pid $S_PID) after ${t}s; see $STATE/app.log"
+    sleep 0.5
+  done
+}
+
+clean() { LC_ALL=C tr -d '\000-\010\013-\037\177' | tr '\n' ' '; }   # for one field: no control characters
+cmd_tree() {
+  [ $# = 0 ] || die 2 "$USAGE"
+  need_app; need_window
+  local raw
+  if [ "$OS" = mac ]; then
+    raw="$(jxa tree "$WOWNER" 2>&1)" || die 1 "cannot read the window's elements (Accessibility missing? run desk check): $(head -c 300 <<< "$raw" | clean)"
+  else
+    raw="$(cd / && python3 -c '
+import sys, gi
+gi.require_version("Atspi", "2.0")
+from gi.repository import Atspi
+pids = set(int(p) for p in sys.argv[1:]); n = [0]
+def walk(a, depth):
+    if n[0] >= 2000 or depth > 40: return
+    try:
+        e = a.get_extents(Atspi.CoordType.SCREEN)
+        print("\t".join([a.get_role_name() or "", (a.get_name() or "")[:200], str(e.x), str(e.y), str(e.width), str(e.height)]))
+        n[0] += 1
+        for i in range(a.get_child_count()): walk(a.get_child_at_index(i), depth + 1)
+    except Exception: pass
+d = Atspi.get_desktop(0)
+for i in range(d.get_child_count()):
+    app = d.get_child_at_index(i)
+    try: ok = app.get_process_id() in pids
+    except Exception: ok = False
+    if ok:
+        for j in range(app.get_child_count()): walk(app.get_child_at_index(j), 0)
+' $(pids) 2>&1)" || die 1 "cannot read the window's elements (AT-SPI missing? run desk check)"
+  fi
+  # each element: role, title, x, y, w, h; positions relative to the window, so they go straight to desk click
+  awk -F '\t' -v ox="$WX" -v oy="$WY" 'NF >= 6 {
+      t = $2; for (i = 3; i <= NF - 4; i++) t = t " " $i
+      r = $1; gsub(/[[:cntrl:]]/, " ", r); gsub(/[[:cntrl:]]/, " ", t)
+      x = $(NF-3); y = $(NF-2); w = $(NF-1); h = $NF
+      if (x !~ /^-?[0-9.]+$/ || y !~ /^-?[0-9.]+$/ || w !~ /^[0-9.]+$/ || h !~ /^[0-9.]+$/) next
+      printf "%s\t%s\t%d\t%d\t%d\t%d\n", r, t, x - ox, y - oy, w, h }' <<< "$raw"
+}
+
+cmd_click() {
+  [ $# = 2 ] || die 2 "$USAGE"
+  [[ "$1" =~ ^[0-9]{1,5}$ && "$2" =~ ^[0-9]{1,5}$ ]] || die 2 "desk click takes two whole numbers, x and y inside the window"
+  need_app; need_window
+  local x=$((10#$1)) y=$((10#$2))
+  [ $x -lt "$WW" ] && [ $y -lt "$WH" ] || refuse "$x,$y is outside the launched app's window (${WW}x$WH); nothing clicked"
+  raise
+  if [ "$OS" = mac ]; then
+    # the topmost window at the point must be the launched app's: a floating panel or a notification of another app
+    # over it would take the click
+    local at; at="$(jxa at $((WX + x)) $((WY + y)) "$WOWNER" 2>/dev/null)"
+    grep -qx -- "$at" <<< "$(pids)" || refuse "another app's window (pid ${at:-unknown}) is over $x,$y; nothing clicked"
+    cliclick "c:$((WX + x)),$((WY + y))"
+  else
+    # the same check on X11: the window under the pointer must be the launched app's
+    xdotool mousemove --sync $((WX + x)) $((WY + y)) || die 1 "the pointer did not move"
+    local w wp; w="$(xdotool getmouselocation --shell 2>/dev/null | sed -n 's/^WINDOW=//p')"
+    [[ "$w" =~ ^[0-9]+$ ]] && wp="$(xdotool getwindowpid "$w" 2>/dev/null)"
+    [[ "${wp:-}" =~ ^[0-9]+$ ]] && grep -qx -- "$wp" <<< "$(pids)" \
+      || refuse "another app's window (${w:-unknown}, pid ${wp:-unknown}) is over $x,$y; nothing clicked"
+    xdotool click 1
+  fi || die 1 "the click failed"
+  echo "clicked $x,$y in window $WIN"
+}
+
+# keys: modifiers from a fixed set, then one key: a letter, digit or punctuation, or a named key
+cmd_key() {
+  [ $# = 1 ] && [ -n "$1" ] || die 2 "$USAGE"
+  local spec="$1" key mods=() m part parts
+  [ ${#spec} -le 60 ] || refuse "desk key takes modifiers and one key joined by +, e.g. cmd+shift+c; nothing sent"
+  [[ "$spec" == *+ ]] && refuse "a key is missing after the last +; nothing sent"
+  IFS='+' read -r -a parts <<< "$spec"
+  key="${parts[${#parts[@]}-1]}"
+  for part in "${parts[@]:0:${#parts[@]}-1}"; do
+    case "$(tr 'A-Z' 'a-z' <<< "$part")" in
+      cmd|command|super|meta) m=cmd ;; ctrl|control) m=ctrl ;; alt|opt|option) m=alt ;; shift) m=shift ;;
+      fn) [ "$OS" = mac ] || refuse "fn is a macOS key"; m=fn ;;
+      *) refuse "unknown modifier '$part' (cmd, ctrl, alt, shift, fn); nothing sent" ;;
+    esac
+    mods+=("$m")
+  done
+  local k kind; k="$(tr 'A-Z' 'a-z' <<< "$key")"
+  case "$k" in
+    return|enter|esc|escape|tab|space|delete|backspace|fwd-delete|home|end|page-up|page-down|up|down|left|right|\
+arrow-up|arrow-down|arrow-left|arrow-right|f[1-9]|f1[0-2]) kind=named ;;
+    [a-z0-9]|-|=|\[|\]|\;|\'|,|.|/|\\|\`) kind=char ;;
+    *) refuse "unknown key '$key'; nothing sent" ;;
+  esac
+  case "$k" in escape) k=esc ;; backspace) k=delete ;; up|down|left|right) k="arrow-$k" ;; esac
+  need_app; need_window; raise
+  if [ "$OS" = mac ]; then
+    local args=() ml; ml="$(IFS=,; echo "${mods[*]:-}")"
+    [ -n "$ml" ] && args+=("kd:$ml")
+    if [ $kind = named ]; then args+=("kp:$k"); else args+=("t:$k"); fi
+    [ -n "$ml" ] && args+=("ku:$ml")
+    cliclick "${args[@]}" || die 1 "the key failed"
+  else
+    local xk xm=()
+    for m in "${mods[@]:-}"; do case "$m" in cmd) xm+=(super) ;; "") ;; *) xm+=("$m") ;; esac; done
+    case "$k" in
+      return|enter) xk=Return ;; esc) xk=Escape ;; tab) xk=Tab ;; space) xk=space ;; delete) xk=BackSpace ;;
+      fwd-delete) xk=Delete ;; home) xk=Home ;; end) xk=End ;; page-up) xk=Prior ;; page-down) xk=Next ;;
+      arrow-up) xk=Up ;; arrow-down) xk=Down ;; arrow-left) xk=Left ;; arrow-right) xk=Right ;;
+      f*) [ $kind = named ] && xk="F${k#f}" || xk="$k" ;;
+      -) xk=minus ;; =) xk=equal ;; '[') xk=bracketleft ;; ']') xk=bracketright ;; ';') xk=semicolon ;;
+      "'") xk=apostrophe ;; ,) xk=comma ;; .) xk=period ;; /) xk=slash ;; '\') xk=backslash ;; '`') xk=grave ;;
+      *) xk="$k" ;;
+    esac
+    xdotool key --clearmodifiers -- "$(IFS=+; echo "${xm[*]:+${xm[*]}+}")$xk" || die 1 "the key failed"
+  fi
+  echo "sent $spec to window $WIN"
+}
+
+# the key shapes of ade-brain's bin/paste-guard (its KEYS list, .ade/context/paste-guard.md there), copied unchanged
+looks_secret() {   # exit 10: a key shape; 0: none; anything else: could not tell (refused)
+  python3 -I -c '
+import re, sys, unicodedata
+t = unicodedata.normalize("NFKC", sys.stdin.read())
+def opaque(m):
+    k = m.group(0); return any(c.isdigit() for c in k) and any(len(x) >= 20 for x in k.split("-")[1:])
+def digit(m): return any(c.isdigit() for c in m.group(0))
+KEYS = [
+    (r"sk-ant-[A-Za-z0-9_-]{20,}", None),
+    (r"(?<![A-Za-z0-9])sk-(?!ant-)[A-Za-z0-9_-]{20,}", opaque),
+    (r"(?:gh[pousr]_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{40,})", None),
+    (r"glpat-[A-Za-z0-9_-]{20,}", None),
+    (r"(?<![A-Za-z0-9])xox[abprse]-[A-Za-z0-9.-]{10,}", digit),
+    (r"(?<![A-Za-z0-9])(?:AKIA|ASIA)[A-Z0-9]{16}(?![A-Za-z0-9])", lambda m: not m.group(0).endswith("EXAMPLE")),
+    (r"AIza[A-Za-z0-9_-]{35}", None),
+    (r"(?<![0-9])[0-9]{6,12}:[A-Za-z0-9_-]{35}(?![A-Za-z0-9_-])", None),
+    (r"-----BEGIN[A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----", None),
+    (r"(?<![A-Za-z0-9])[0-9a-fA-F]{32}\.[A-Za-z0-9]{16}(?![A-Za-z0-9])", None),
+]
+sys.exit(10 if any(ok is None or ok(m) for p, ok in KEYS for m in re.finditer(p, t)) else 0)
+' <<< "$1"
+}
+cmd_type() {
+  [ "${1:-}" = -- ] && shift
+  [ $# = 1 ] && [ -n "$1" ] || die 2 "$USAGE"
+  local text="$1"
+  [ ${#text} -le 2000 ] || refuse "text longer than 2000 characters; type it in parts"
+  [[ "$text" =~ [[:cntrl:]] ]] && refuse "the text holds a newline, tab or other control character; use desk key return or tab for those; nothing typed"
+  looks_secret "$text"; case $? in
+    0) ;; 10) refuse "the text looks like a key or token; desk never types a secret, the owner types it; nothing typed" ;;
+    *) refuse "cannot check the text for secrets (python3 missing?); nothing typed" ;;
+  esac
+  need_app; need_window; raise
+  if [ "$OS" = mac ]; then cliclick "t:$text"
+  else xdotool type --delay 20 -- "$text"; fi || die 1 "typing failed"
+  echo "typed ${#text} characters into window $WIN"
+}
+
+cmd_shot() {
+  local name=desktop
+  case "${1:-}" in --name) [ $# = 2 ] || die 2 "$USAGE"; name="$2" ;; "") ;; *) die 2 "$USAGE" ;; esac
+  [[ "$name" =~ ^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$ ]] || die 2 "--name takes letters, digits, '.', '_' and '-' (up to 80, not starting with '.')"
+  [ -n "$ROOT" ] || die 1 "desk shot saves into the project's .ade/evidence/: run it inside a git repository; nothing captured"
+  need_app; need_window
+  local ev="$ROOT/.ade/evidence" day hms stem i=1
+  day="$(date -u +%Y-%m-%d)"; hms="$(date -u +%H%M%S)"
+  [ -L "$ROOT/.ade" ] || [ -L "$ev" ] || [ -L "$ev/$day" ] && die 1 "a link in $ev; nothing captured"
+  mkdir -p "$ev/$day" && chmod 700 "$ev" "$ev/$day" || die 1 "cannot create $ev/$day"
+  [ -L "$ev/.gitignore" ] && rm -f "$ev/.gitignore"
+  [ -e "$ev/.gitignore" ] || (set -C; echo '*' > "$ev/.gitignore") 2>/dev/null || die 1 "cannot write $ev/.gitignore"
+  stem="$ev/$day/$hms-$name"
+  while [ -e "$stem.png" ] || [ -L "$stem.png" ] || [ -e "$stem.txt" ] || [ -L "$stem.txt" ]; do i=$((i + 1)); stem="$ev/$day/$hms-$name-$i"; [ $i -lt 100 ] || die 1 "too many shots named $name"; done
+  if [ "$OS" = mac ]; then
+    # without Screen Recording, screencapture saves the wallpaper in the window's place: not proof
+    [ "$(jxa perms 2>/dev/null | sed -n 's/.*screen=\([01]\).*/\1/p')" = 1 ] \
+      || die 1 "Screen Recording is not granted to the app this agent runs in, so the shot would not show the window; run desk check; nothing captured"
+    screencapture -x -o -l "$WIN" "$stem.png"
+  elif command -v import >/dev/null 2>&1; then raise; import -window "$WIN" "$stem.png"
+  else raise; scrot -u -o "$stem.png"; fi
+  [ -s "$stem.png" ] || { rm -f "$stem.png"; die 1 "no image was captured (Screen Recording missing? run desk check)"; }
+  chmod 600 "$stem.png"
+  local c="desk shot"; [ "$name" = desktop ] || c="desk shot --name $name"
+  ( set -C; umask 077
+    { echo "what: window $WIN of the launched app (pid $WOWNER), ${WW}x$WH (desk shot)"
+      echo "when: $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+      echo "command: $c"
+      echo "app: $S_CMD"; } > "$stem.txt" ) 2>/dev/null || die 1 "cannot write $stem.txt (it exists?)"
+  echo "saved $stem.png and $stem.txt; look at it: a blank or black frame is a failed launch or a missing permission, not proof"
+}
+
+cmd_stop() {
+  [ $# = 0 ] || die 2 "$USAGE"
+  read_session || { echo "no app launched in this session"; return 0; }
+  if alive; then
+    local all p n=0; all="$(pids)"
+    for p in $all; do kill -TERM "$p" 2>/dev/null; done
+    while alive && [ $n -lt 50 ]; do sleep 0.1; n=$((n + 1)); done
+    if alive; then for p in $all; do kill -KILL "$p" 2>/dev/null; done; fi
+    echo "stopped pid $S_PID: $S_CMD"
+  else
+    echo "the launched app (pid $S_PID) had already ended"
+  fi
+  rm -f "$SF" "$STATE/display"
+}
+
+case "${1:-}" in
+  check) shift; cmd_check "$@" ;;
+  launch) shift; cmd_launch "$@" ;;
+  wait) shift; cmd_wait "$@" ;;
+  tree) shift; cmd_tree "$@" ;;
+  click) shift; cmd_click "$@" ;;
+  key) shift; cmd_key "$@" ;;
+  type) shift; cmd_type "$@" ;;
+  shot) shift; cmd_shot "$@" ;;
+  stop) shift; cmd_stop "$@" ;;
+  -h|--help|help) echo "$USAGE" ;;
+  *) die 2 "$USAGE" ;;
+esac
