@@ -547,7 +547,7 @@ rd = open("README.md").read(); ch = open("CHANGELOG.md").read(); v = open("VERSI
 if not re.search(r"^\| `google-drive` \|", rd, re.M): bad.append("README.md: plugin table has no `google-drive` row")
 if "/plugin install google-drive@ade-skills" not in rd: bad.append("README.md: no install line for google-drive")
 x = tuple(map(int, v.split(".")))
-if x[:2] <= (0, 9) or x[2] != 0: bad.append(f"VERSION {v} is not a minor bump above 0.9.0")
+if x[:2] <= (0, 9): bad.append(f"VERSION {v} is not above 0.9.x (K9 was a minor bump; later patch releases keep it)")
 c = re.search(rf"^## {re.escape(v)}\n(.*?)(?=^## |\Z)", ch, re.S | re.M)
 if not c or "`google-drive`" not in c.group(1): bad.append(f"CHANGELOG.md: no '## {v}' entry recording `google-drive`")
 m = re.search(r"^## Recipes \(K5\)\n(.*?)(?=^## |\Z)", d, re.S | re.M)

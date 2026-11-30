@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.12.1
+
+- `desktop` plugin 0.1.1 (K14b, the K14 fixes from a real run on macOS 26): a click is no longer always refused on
+  macOS (the Dock's full-display overlay at layer 20 is passed over; the menu bar, Notification Center and any other
+  app's window still refuse it). `tree`, `click`, `key` and `type` check Accessibility first and refuse with exit 1
+  without it, and a `cliclick` warning or failure is a failure, so no input is reported sent when macOS dropped it; an
+  empty tree is a failure. `desk check --ask` shows macOS's own Screen Recording and Accessibility prompts and opens
+  their Privacy & Security panes; the owner clicks, `desk` changes nothing. `desk launch` explains an app killed at once
+  on macOS (exit 137: only launchd may start apps in `/System/Applications`). The skill runs the ask, then stops and
+  waits for the owner. Unchanged: the `ade` plugin with its `shot` skill, the connector plugins `clickup`, `jira`,
+  `linear`, `orgo` and `google-drive`, and the `guard` plugin with its recipes (ready `clickup`, `jira`, `linear` and
+  `google-drive`; held `github`, `gmail`, `slack`, `discord`, `outlook` and `teams`).
+
 ## 0.12.0
 
 - `desktop` plugin 0.1.0 (K14): a `desktop` skill and its `bin/desk` script, so agents run and drive one desktop app
