@@ -117,3 +117,44 @@ the chat (names only). Ask to list voices: see the question (expected until K16b
 
 ## Out of scope
 K16b (the read list); a guard recipe; the regional addresses; the archived local server and any API key; the hub.
+
+## Verification
+Run by the reviewer, 2026-12-06, on commit 4108d6e (worktree clean, no other suite running): `bash tests/run.sh`,
+exit 0, in 3 min 36 s. Its whole output:
+```
+note: guard_other_commands: the hook took 54 ms (median of 30), 376 ms at most, per shell command
+desktop: ok
+ok
+```
+gitleaks is installed, so the secret scan ran.
+
+Review (high): the build's thorough review and one adversarial pass, by the reviewer on the stronger model.
+- Tests: each AC maps to its named check in `tests/elevenlabs.sh`. 49 mutations, each applied to a copy of the commit;
+  `tests/elevenlabs.sh` failed on 41. Caught: read-like names passing; a missing read list passing; bypassPermissions
+  asking; plan mode refused; the credits line dropped; clean() skipped; the name cap raised; the input shown;
+  unreadable input passing; other servers' tools judged; an empty name passing; an unstripped read list; an allow
+  through the output whitelist; no python3, or a junk or failed helper, giving nothing or PASS; onFailure dropped; the
+  matcher narrowed; a name, a commented name or a CRLF name on the read list; K16b dropped from its comments; an http,
+  regional, keyed or local server; a local server named in the skill; the skill's live-agent, right-to and credits
+  lines; the README pin sentence and connector list; VERSION; the CHANGELOG entry; step 9, the Read list line and the
+  EU address in docs/connectors.md; the marketplace entry; a test name in this story. Not caught, none of which
+  changes what ships: `ensure_ascii=False` (no hostile case has a printable non-ASCII name, so the ASCII check cannot
+  fail); a case-insensitive read list, and whole comment lines read as names (no effect while the list is empty; for
+  K16b); multi-line helper output let through (needs a hostile python3 on PATH); the skill's "never answer it for
+  them", "a result's link is the owner's" and never-retry lines dropped.
+- Hook: Orgo's with no named sets. Probed with case and lookalike prefixes, an empty name, the prefix plus a space,
+  `#`, CR or BOM, a comment line as a name, duplicate keys, null, NaN and non-string modes, trailing junk, invalid
+  UTF-8, deep nesting and empty stdin. Every tool of this server asks, or is refused in bypassPermissions; input it
+  cannot read asks; it never allows. Only an exact name on the list passes: comments, blank lines and CRLF do not.
+- Remote only: `.mcp.json` is one http server at the global address; no key, header, env, command, local server or
+  regional address in the plugin. The skill tells the agent nothing that spends credits or changes an agent without
+  the owner's yes.
+- Docs: the address, the OAuth sign-in ("No API keys are copied into the client"), credits and retries, "publishes the
+  change directly", the regional addresses, revoking from the account settings, CIMD and the restricted directory
+  connector match the two ElevenLabs pages cited (read 2026-12-06). Not checked: the changelog's deprecation date.
+  Left to the owner check: the tool names, the prefix, and that the sign-in accepts `/mcp`.
+- Release: the CHANGELOG from `## 0.13.0` down equals v0.13.0's; the README's v0.11.0 set equals that tag's
+  marketplace.
+- Minor, not blocking: `tests/fishaudio.sh` now checks only that the README connector list names `fishaudio`, so no
+  check keeps `clickup`, `jira`, `linear` and `orgo` in it; the skill's Ask first names no upload (ElevenLabs takes
+  files from the computer or a link), nor an agent's MCP servers, procedures or issues; the hook asks for each anyway.
