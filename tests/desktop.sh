@@ -94,11 +94,12 @@ if not re.search(r"never report a click, key or type as done unless desk said so
 for need in ("desk check --ask", "/System/Applications", "quit and reopen"):
     if need not in re.sub(r"\s+", " ", rd): bad.append(f"K14b AC7: README does not name {need}")
 # K14b AC8: the release
-if open("VERSION").read().strip() != "0.12.1": bad.append("K14b AC8: VERSION is not 0.12.1")
+if tuple(map(int, open("VERSION").read().strip().split("."))) < (0, 12, 1): bad.append("K14b AC8: VERSION is below 0.12.1")
 pj = json.load(open(f"{P}/.claude-plugin/plugin.json"))
 if pj.get("version") != "0.1.1": bad.append("K14b AC8: plugins/desktop plugin.json version is not 0.1.1")
-ch = open("CHANGELOG.md").read(); latest = ch.split("\n## ")[1] if "\n## " in ch else ""
-if not latest.startswith("0.12.1\n") or "K14b" not in latest: bad.append("K14b AC8: the latest CHANGELOG entry is not 0.12.1 recording K14b")
+# The entry sits under the version that shipped K14b (0.12.1); later versions raise VERSION past it.
+ch = open("CHANGELOG.md").read(); e = re.search(r"^## 0\.12\.1\n(.*?)(?=^## |\Z)", ch, re.S | re.M)
+if not e or "K14b" not in e.group(1): bad.append("K14b AC8: CHANGELOG.md has no 0.12.1 entry recording K14b")
 st = read("docs/stories/K14b-desktop-macos-fixes.md")
 if not re.search(r"Risk: \*\*high\*\*", st): bad.append("K14b AC8: the story does not set Risk: **high**")
 print("\n".join("FAIL: " + b for b in bad)) if bad else None

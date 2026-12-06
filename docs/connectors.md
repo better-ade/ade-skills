@@ -184,6 +184,47 @@ before creating computers, running commands or controlling a desktop.
   system and runs ade-cli's public installer (the tagged release) with `orgo_execute_bash`, each call asked by the
   hook, then leaves `ade setup` and every sign-in to the person at the desktop.
 
+## `fishaudio`
+
+Recorded by story K15; facts read from Fish Audio's own pages on 2026-12-06. Fish Audio makes speech, transcripts,
+sound effects, images and video, clones and designs voices, and runs Story Studio projects. Agents can read freely, and
+ask before anything that spends credits, makes a voice or changes something; the owner signs in and picks the team.
+
+- Server: `https://api.fish.audio/mcp`
+- Documented at: https://docs.fish.audio/overview/mcp/tools.md (the tool names, and which Fish Audio marks read-only
+  or charging); the address and the OAuth sign-in on Fish Audio's MCP pages in the same docs.
+- Confirmed on the day: from the pages only. Fish Audio documents this address (streamable HTTP) and an OAuth sign-in
+  for it ("the client opens a browser sign-in and you pick a team"); no key. No request was made to the address
+  itself, no sign-in was made and no tool was called.
+- Sign in: run `/mcp`, pick `plugin:fishaudio:fishaudio`, choose Authenticate; Fish Audio's sign-in opens in the
+  browser; sign in and pick the team. Fish Audio's API key, and the community servers that take one, are not used; a
+  `fishaudio` key in the hub (`bin/keys set fishaudio`, story K4) is for the owner's own scripts, not this server.
+- Sign out: in `/mcp`, pick the server and choose Clear authentication, or run
+  `claude mcp logout plugin:fishaudio:fishaudio`.
+- Revoke at the vendor: not confirmed on the day. The pages read for this story do not say where a Fish Audio account
+  lists a signed-in client to revoke; Clear authentication (above) removes the sign-in from Claude Code.
+- Reaches: the team the owner picks at sign-in, as the owner: voices (search, clone, verify, design, save), speech
+  and transcripts, sound effects, images and video, Story Studio projects, chapters, blocks and takes, assets and
+  collections, uploads, the credit balance, and feedback to Fish Audio.
+- Costs: Fish Audio charges credits for the 10 tools its tools page marks as charging: `text_to_speech`,
+  `speech_to_text`, `generate_sound_effect`, `generate_image`, `generate_image_edit`, `generate_video`,
+  `studio_generate`, `studio_perform`, `studio_retake` and `studio_export`. Speech is 1 credit per UTF-8 byte of text.
+  The hook's question says "it spends Fish Audio credits" for each, and for `text_to_speech` it gives the text's size
+  in UTF-8 bytes, never the text. Nothing here sets a spending limit.
+- Read list: 26 tools, the ones Fish Audio's tools page marks read-only whose names read as reads: `search_voices`,
+  `get_voice`, `get_speech`, `list_speech_history`, `get_audio_task`, `search_sound_effects`, `list_media_models`,
+  `get_media_model`, `estimate_image_generation`, `estimate_image_edit`, `estimate_video_generation`,
+  `get_generation_status`, `get_generation_result`, `list_media_generations`, `studio_help`, `studio_list_projects`,
+  `studio_project`, `studio_read_blocks`, `studio_find`, `studio_list_takes`, `list_assets`, `get_asset`,
+  `list_asset_collections`, `get_asset_collection`, `get_credit_balance`, `list_my_workspaces`. On purpose not on it,
+  though marked read-only: `studio_enhance_text` (its name says it rewrites) and `studio_share_comments`. Every other
+  tool asks, including any name Fish Audio adds later.
+- The question for `create_voice_clone` says "it makes a voice from a recording: only a voice you have the right to
+  use". A voice is personal data; the skill has the agent confirm the owner's right to the recording first.
+- Not confirmed: that a sign-in is offered these names; that they arrive named
+  `mcp__plugin_fishaudio_fishaudio__<name>`; that `text_to_speech`'s text argument is `text`. A name that differs only
+  asks; a text the hook cannot read is said to be unreadable. The owner check compares.
+
 ## GitHub
 
 GitHub is not shipped yet: its hosted server's sign-in does not work through `/mcp` without a credential set up
@@ -312,6 +353,10 @@ Needs the owner's accounts, so it cannot be automated. For each of `clickup`, `j
    list `/mcp` shows with `plugins/orgo/hooks/read-tools.txt`. Ask for a computer to be created and see the question
    say that Orgo bills it by the hour while it runs; ask for a command and see its first line in the question; decline
    both. Revoke in Orgo's Settings, Security, Connected AI apps.
+8. For `fishaudio` (story K15), the same steps with `plugin:fishaudio:fishaudio`, picking a team at sign-in. Compare the
+   tool list `/mcp` shows with `plugins/fishaudio/hooks/read-tools.txt`. Check the credit balance (no question). Ask
+   for a short line of speech and see the question say that it spends Fish Audio credits, with the text's size in
+   UTF-8 bytes; decline it. Where to revoke at Fish Audio is not confirmed: note it if the account shows one.
 6. Sign out with Clear authentication, and revoke at the vendor as above.
 
 ## Recipes (K5)

@@ -1,0 +1,29 @@
+# Fish Audio MCP server tools that read and change nothing (story K15). Each is marked read-only on Fish Audio's tools
+# page (docs.fish.audio/overview/mcp/tools.md, read 2026-12-06). One name per line, exact; a tool not listed here
+# asks first. Left off on purpose though marked read-only: studio_enhance_text and studio_share_comments.
+estimate_image_edit
+estimate_image_generation
+estimate_video_generation
+get_asset
+get_asset_collection
+get_audio_task
+get_credit_balance
+get_generation_result
+get_generation_status
+get_media_model
+get_speech
+get_voice
+list_asset_collections
+list_assets
+list_media_generations
+list_media_models
+list_my_workspaces
+list_speech_history
+search_sound_effects
+search_voices
+studio_find
+studio_help
+studio_list_projects
+studio_list_takes
+studio_project
+studio_read_blocks

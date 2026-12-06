@@ -1,0 +1,1 @@
+{ "name": "fishaudio", "description": "Fish Audio through Fish Audio's own hosted MCP server: find voices and read history, projects and assets; everything else (speech, transcripts, sound, images, video, voice clones, Story Studio changes) asks, says when it spends credits, or is refused when prompts are switched off.", "version": "0.1.0" }

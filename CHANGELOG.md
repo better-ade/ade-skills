@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.13.0
+
+- `fishaudio` plugin 0.1.0 (K15): Fish Audio's own hosted MCP server (`https://api.fish.audio/mcp`), a `fishaudio`
+  skill and its own ask-first hook (Orgo's, with Fish Audio's sets). The owner signs in through `/mcp` and picks the
+  team; no API key, and the hub's `fishaudio` key (K4) is not used. The 26 tools Fish Audio marks read-only that read
+  as reads need no extra question; every other tool asks, or is refused when prompts are switched off. The question
+  says "it spends Fish Audio credits" for the 10 tools Fish Audio marks as charging, gives `text_to_speech`'s text
+  size in UTF-8 bytes (1 credit each, never the text), and for `create_voice_clone` says to use only a voice you have
+  the right to use. No guard recipe: `tests/recipes.sh` lists `fishaudio` with `orgo` as a plugin with none, and
+  `tests/desktop.sh` finds K14b's 0.12.1 entry wherever it sits. Unchanged: the `ade` plugin with its `shot` skill,
+  the `desktop` plugin (K14, K14b), the connector plugins `clickup`, `jira`, `linear`, `orgo` and `google-drive`, and
+  the `guard` plugin with its recipes (ready `clickup`, `jira`, `linear` and `google-drive`; held `github`, `gmail`,
+  `slack`, `discord`, `outlook` and `teams`).
+
 ## 0.12.1
 
 - `desktop` plugin 0.1.1 (K14b, the K14 fixes from a real run on macOS 26): a click is no longer always refused on
