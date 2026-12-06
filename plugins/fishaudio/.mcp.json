@@ -1,0 +1,5 @@
+{
+  "mcpServers": {
+    "fishaudio": { "type": "http", "url": "https://api.fish.audio/mcp" }
+  }
+}
