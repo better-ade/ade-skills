@@ -300,7 +300,9 @@ def fishaudio_docs():
     rd = text("README.md")
     if not re.search(rf"^\| `{P}` \|", rd, re.M): fail(c, f"README.md: plugin table has no `{P}` row")
     if f"/plugin install {P}@ade-skills" not in rd: fail(c, f"README.md: no install line for {P}")
-    if "(`clickup`, `jira`, `linear`, `orgo`, `fishaudio`) hold no credential" not in flat(rd): fail(c, "README.md: the connector list does not name fishaudio")
+    # The list grows with each connector (K16 added elevenlabs after it), so the check is that it names fishaudio.
+    cl = re.search(r"The connector plugins \(([^)]*)\) hold no credential", flat(rd))
+    if not cl or f"`{P}`" not in cl.group(1): fail(c, "README.md: the connector list does not name fishaudio")
     if f"tests/{P}.sh" not in rd: fail(c, f"README.md: Verification does not name tests/{P}.sh")
     v = text("VERSION").strip()
     try: vt = tuple(map(int, v.split(".")))

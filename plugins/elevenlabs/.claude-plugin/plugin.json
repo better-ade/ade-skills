@@ -1,0 +1,1 @@
+{ "name": "elevenlabs", "description": "ElevenLabs through ElevenLabs' own hosted MCP server: every tool asks, reads too until its read list is filled from a signed-in server, or is refused when prompts are switched off.", "version": "0.1.0" }

@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.14.0
+
+- `elevenlabs` plugin 0.1.0 (K16): ElevenLabs' own hosted MCP server (`https://api.elevenlabs.io/v1/mcp`), an
+  `elevenlabs` skill and its own ask-first hook (Orgo's, with no named sets). The owner signs in through `/mcp` and
+  picks the workspace; no API key, and ElevenLabs' deprecated local server is not used. ElevenLabs publishes no tool
+  names, so the read list is empty on purpose: every tool asks, reads too, or is refused when prompts are switched off,
+  and the question says "it may spend ElevenLabs credits or change something there, a live agent included" (an agent
+  update goes live at once). Story K16b fills the read list from the names a signed-in server shows. No guard recipe:
+  `tests/recipes.sh` lists `elevenlabs` with `orgo` and `fishaudio`. The README's `ade skills add` paragraph names
+  every plugin the v0.11.0 pin lacks (`fishaudio`, `elevenlabs`, `desktop`), checked by `tests/elevenlabs.sh`.
+  Unchanged: the `fishaudio` plugin (K15, released in 0.13.0), the `ade` plugin with its `shot` skill, the
+  `desktop` plugin (K14, K14b), the connector plugins `clickup`, `jira`, `linear`, `orgo` and `google-drive`, and the
+  `guard` plugin with its recipes (ready `clickup`, `jira`, `linear` and `google-drive`; held `github`, `gmail`,
+  `slack`, `discord`, `outlook` and `teams`).
+
 ## 0.13.0
 
 - `fishaudio` plugin 0.1.0 (K15): Fish Audio's own hosted MCP server (`https://api.fish.audio/mcp`), a `fishaudio`

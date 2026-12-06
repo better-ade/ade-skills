@@ -225,6 +225,49 @@ ask before anything that spends credits, makes a voice or changes something; the
   `mcp__plugin_fishaudio_fishaudio__<name>`; that `text_to_speech`'s text argument is `text`. A name that differs only
   asks; a text the hook cannot read is said to be unreadable. The owner check compares.
 
+## `elevenlabs`
+
+Recorded by story K16; facts read from ElevenLabs' own pages on 2026-12-06. ElevenLabs makes speech, transcripts,
+sound effects, music, images and video (each on a Flow), designs voices, and runs voice agents (ElevenAgents). Every
+tool asks, reads too, until story K16b fills the read list; the owner signs in and picks the workspace.
+
+- Server: `https://api.elevenlabs.io/v1/mcp`
+- Documented at: https://elevenlabs.io/docs/eleven-api/resources/mcp-server (the address, the OAuth sign-in, the
+  kinds of tools, credits); the agent tools, the regional addresses and how an agent update is published on
+  https://elevenlabs.io/docs/eleven-agents/operate/hosted-mcp.
+- Confirmed on the day: from the pages only. ElevenLabs documents this address and an OAuth sign-in for it ("No API
+  keys are copied into the client"). No request was made to the address itself, no sign-in was made and no tool was
+  called. ElevenLabs' older local server, which takes an API key, is deprecated and its repository archived
+  (ElevenLabs' changelog, 2026-08-22); this plugin uses neither.
+- Sign in: run `/mcp`, pick `plugin:elevenlabs:elevenlabs`, choose Authenticate; ElevenLabs' sign-in opens in the
+  browser; sign in, pick the workspace, review the permissions on the consent screen and approve. No API key.
+- Sign out: in `/mcp`, pick the server and choose Clear authentication, or run
+  `claude mcp logout plugin:elevenlabs:elevenlabs`.
+- Revoke at the vendor: the ElevenLabs account settings (ElevenLabs: "You can revoke the connection at any time from
+  your MCP client or from your ElevenLabs account settings"). Not confirmed on the day: the pages do not name the
+  settings page.
+- Reaches: the workspace the owner picks at sign-in, as the owner, within the permissions approved on the consent
+  screen and the owner's role there. Creative tools: images, video, speech, transcription, sound effects, music, voice
+  design, Flows, brand kits, and files uploaded or fetched from a link as references. Agent tools: creating, updating,
+  listing, inspecting, duplicating and deleting agents; their conversations and transcripts, procedures, tools, MCP
+  servers, knowledge base, tests, branches, deployments and issues. Generated files come back as signed links on
+  `elevenlabsusercontent.com` that expire after about two hours.
+- Costs: generating spends the workspace's credits, as in the ElevenLabs app; retrying a generation that is still
+  running starts, and charges for, a new one. Updating an agent "publishes the change directly", on the branch the
+  call targets or on `main`, not as a draft. So the hook's question for every tool says "it may spend ElevenLabs
+  credits or change something there, a live agent included". Nothing here sets a spending limit.
+- Read list: none, on purpose. ElevenLabs publishes no tool names, only kinds of tools, and a guessed name is not a
+  read list, so every tool asks, reads too. Story K16b fills `plugins/elevenlabs/hooks/read-tools.txt` from the names
+  a signed-in server shows (owner check, step 9).
+- Regional addresses (data residency), named here, not used: EU `https://api.eu.residency.elevenlabs.io/v1/mcp`,
+  India `https://api.in.residency.elevenlabs.io/v1/mcp`, Singapore `https://api.sg.residency.elevenlabs.io/v1/mcp`.
+  Each is a separate environment with its own accounts; this plugin uses the global address only.
+- ElevenLabs' connector in Claude's connector directory is a restricted version of the same service. Added to a Claude
+  account, it is not this plugin's server (see "If you already added this server yourself").
+- Not confirmed: the tool names; that they arrive named `mcp__plugin_elevenlabs_elevenlabs__<name>`; that ElevenLabs'
+  sign-in accepts Claude Code's `/mcp` client (ElevenLabs says a client that supports hosted client metadata, CIMD,
+  needs no registration). The owner check finds out.
+
 ## GitHub
 
 GitHub is not shipped yet: its hosted server's sign-in does not work through `/mcp` without a credential set up
@@ -357,6 +400,10 @@ Needs the owner's accounts, so it cannot be automated. For each of `clickup`, `j
    tool list `/mcp` shows with `plugins/fishaudio/hooks/read-tools.txt`. Check the credit balance (no question). Ask
    for a short line of speech and see the question say that it spends Fish Audio credits, with the text's size in
    UTF-8 bytes; decline it. Where to revoke at Fish Audio is not confirmed: note it if the account shows one.
+9. For `elevenlabs` (story K16), the same steps with `plugin:elevenlabs:elevenlabs`, picking a test workspace at
+   sign-in. Write down every tool name `/mcp` lists, names only (no ids, links or content), for story K16b, which fills
+   `plugins/elevenlabs/hooks/read-tools.txt` from them; it stays empty until then. Ask to list voices and see the
+   question, which is expected until K16b; decline it. Note where the ElevenLabs account settings revoke the connection.
 6. Sign out with Clear authentication, and revoke at the vendor as above.
 
 ## Recipes (K5)
