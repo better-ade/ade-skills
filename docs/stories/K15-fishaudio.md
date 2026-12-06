@@ -286,3 +286,33 @@ Sign out with Clear authentication.
 
 ## Out of scope
 A guard recipe (`ade connect fishaudio`); the community servers and the API key; spending limits; the hub.
+
+## Verification
+Run by the reviewer, 2026-12-06, on commit 6055513 (worktree clean, no other suite running): `bash tests/run.sh`,
+exit 0, in 3 min 46 s. Its whole output:
+```
+note: guard_other_commands: the hook took 53 ms (median of 30), 80 ms at most, per shell command
+desktop: ok
+ok
+```
+gitleaks is installed, so the secret scan ran.
+
+Review (high): the build's thorough review and one adversarial pass, by the reviewer on the stronger model.
+- Tests: each AC maps to its named check in `tests/fishaudio.sh`. 30 mutations, each applied to a copy of the commit,
+  and `tests/fishaudio.sh` failed on all 30. They covered: an allow slipped past the output whitelist; a charging tool,
+  a write and a swapped name on the read list; the name cap raised; the text echoed; an Authorization header,
+  `FISH_API_KEY` and a hex key shape; bypassPermissions asking; other servers' tools judged; onFailure dropped; a
+  charging tool removed from, or a non-charging one added to, the credits line; characters counted in place of bytes;
+  clean() skipped; unreadable input passing; a mode typo; a case-insensitive read list; a missing read list passing
+  everything; an http address; the skill's "right to" line dropped; the matcher narrowed; the wrong text argument;
+  the README list; the voice line on every tool; reads asking in plan mode; no python3 passing; a failed helper
+  passing.
+- Hook: matches Orgo's apart from the story's sets and the text-size line. It never allows, refuses in
+  bypassPermissions, gives other servers' tools no decision, falls back to a fixed ask, and its longest question
+  in the probes was 275 characters.
+- Read list: none of the 26 names spends credits, changes anything or returns a credential. `studio_project` and
+  `studio_find` have no verb and are on the list only because Fish Audio marks them read-only; the owner check
+  compares the names.
+- Minor, not blocking: README.md:50 says the ade 0.2.18 pin (v0.11.0) has every plugin above but `desktop`, which is
+  no longer true now that `fishaudio` is listed; `docs/stories/K16-elevenlabs.md` is K16's plan, committed with K15;
+  the byte count reads only `text` (not confirmed, owner check).
