@@ -164,13 +164,13 @@ for f in glob.glob(f"{R}/plugins/guard/connectors/*.json"):
     try: r = json.load(open(f)); recipes[r["service"]] = r
     except (ValueError, KeyError): pass
 by_plugin = {r["sign_in"].get("plugin"): r for r in recipes.values() if r.get("sign_in", {}).get("kind") == "plugin"}
-NO_RECIPE = {"orgo", "fishaudio"}
+NO_RECIPE = {"orgo", "fishaudio", "elevenlabs"}
 for p in NO_RECIPE & set(by_plugin): bad.append(f"plugins/{p} now has a recipe: take it off NO_RECIPE")
 for rt in glob.glob(f"{R}/plugins/*/hooks/read-tools.txt"):
     p = rt.split(os.sep)[-3]
-    # orgo (K8) and fishaudio (K15) are not connectors of format 1 (their jobs are none of tickets, code, mail, chat,
-    # files), so they have no recipe and the guard makes no claim on them; each one's own hook asks. Any other plugin
-    # with a read list needs a recipe.
+    # orgo (K8), fishaudio (K15) and elevenlabs (K16) are not connectors of format 1 (their jobs are none of tickets,
+    # code, mail, chat, files), so they have no recipe and the guard makes no claim on them; each one's own hook asks.
+    # Any other plugin with a read list needs a recipe.
     if p not in by_plugin and p not in NO_RECIPE: bad.append(f"plugins/{p} has a read list but no plugin recipe names it")
 for p, r in by_plugin.items():
     read = r["guard"]["read"]; pre = r["guard"]["prefixes"]

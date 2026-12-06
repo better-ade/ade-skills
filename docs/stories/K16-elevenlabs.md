@@ -97,7 +97,7 @@ Lines 58-70 (the command) go. The rest is Orgo's.
 `.claude-plugin/marketplace.json`: after K15's line, `{ "name": "elevenlabs", "source": "./plugins/elevenlabs", ... }`.
 `tests/run.sh:30`: `... orgo fishaudio elevenlabs recipes ...`. README: the row, `/plugin install elevenlabs@ade-skills`,
 the connector list, Verification. `docs/connectors.md`: a `## elevenlabs` section after K15's (with the regional
-addresses, named, not used) and owner-check step 9. CHANGELOG 0.13.0 (shared with K15).
+addresses, named, not used) and owner-check step 9. CHANGELOG 0.14.0 (v0.13.0 was released with K15 before K16 merged).
 `tests/recipes.sh:167`: `NO_RECIPE = {"orgo", "fishaudio", "elevenlabs"}`, and its comment names K16 (as K15 item 8).
 
 ## Acceptance criteria (`tests/elevenlabs.sh`; no network, no model calls, no ElevenLabs account)

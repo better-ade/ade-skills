@@ -1,0 +1,3 @@
+# ElevenLabs MCP server tools that read and change nothing (story K16). Empty on purpose: ElevenLabs publishes no tool
+# names (elevenlabs.io/docs/eleven-api/resources/mcp-server, read 2026-12-06), so every tool asks. Story K16b fills
+# this list from the names a signed-in server shows (the owner check in docs/connectors.md). One name per line, exact.
