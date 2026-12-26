@@ -49,7 +49,7 @@ at [ade.ardata.tech](https://ade.ardata.tech/).
 
 Or, in a project, `ade skills add <plugin>` ([ade-cli](https://github.com/better-ade/ade-cli)) adds the marketplace
 once and installs the plugin at project scope. It checks the name against this repo at the tag it pins (ade 0.2.18: v0.11.0,
-which has every plugin above but `fishaudio`, `elevenlabs` and `desktop`; a newer ade pins a newer tag). For a plugin the
+which has every plugin above but `fishaudio`, `elevenlabs` and `desktop`; ade 0.2.25, the latest, still pins v0.11.0). For a plugin the
 pin lacks, name a tag that has it: `ADE_SKILLS_REF=<tag> ade skills add desktop`, such as v0.14.0, the latest release.
 
 The connector plugins (`clickup`, `jira`, `linear`, `orgo`, `fishaudio`, `elevenlabs`) hold no credential: each owner
