@@ -15,7 +15,7 @@ helper="$(cat <<'PY'
 import json, sys, unicodedata
 prefix, path = sys.argv[1], sys.argv[2]
 CHARGES = {"text_to_speech", "speech_to_text", "generate_sound_effect", "generate_image", "generate_image_edit",
-           "generate_video", "studio_generate", "studio_perform", "studio_retake", "studio_export"}  # Fish Audio's list
+           "generate_video", "studio_generate", "studio_perform", "studio_retake", "studio_export"}  # the list from Fish Audio
 CLONES = {"create_voice_clone"}
 def clean(s):
     # Tabs become spaces; control, format, surrogate, private-use and unassigned characters and line separators go.

@@ -190,6 +190,25 @@ def fishaudio_hook_asks():
     finally: shutil.rmtree(T, ignore_errors=True)
     if re.search(r'"allow"|curl|wget|/dev/tcp|urllib|socket|requests', text(HOOK)): fail(c, f"{HOOK} mentions allow or a network call")
 
+# The hook works under the system's own /bin/bash, whichever bash is first on PATH: macOS ships bash 3.2, which cannot
+# parse an odd number of apostrophes in the helper's here-document inside $(...).
+def fishaudio_hook_system_bash():
+    c = "fishaudio_hook_system_bash"
+    if not have_hook(c): return
+    T = tempfile.mkdtemp()
+    try:
+        os.symlink("/bin/bash", f"{T}/bash")
+        for t, mode, want in [("text_to_speech", "default", "ask"), ("text_to_speech", "bypassPermissions", "deny"),
+                              ("brand_new_tool_2027", "default", "ask"), ("get_voice", "default", "none")]:
+            rc, out = call(t, {"text": "x"}, mode, path_prefix=T); d, why = decision(out)
+            if rc != 0 or d != want or (want != "none" and t not in why):
+                fail(c, f"under /bin/bash the hook did not give {want} for {t} in {mode} (exit {rc}, got: {out!r})")
+        rc, out = run_hook(json.dumps({"tool_name": "Bash", "tool_input": {}}), path_prefix=T)
+        if rc != 0 or out != "": fail(c, f"under /bin/bash the hook did not leave another server's tool alone (exit {rc}, got: {out!r})")
+        rc, out = run_hook("not json", path_prefix=T)
+        if rc != 0 or decision(out)[0] != "ask": fail(c, f"under /bin/bash the hook did not ask for unparseable input (exit {rc}, got: {out!r})")
+    finally: shutil.rmtree(T, ignore_errors=True)
+
 # AC5: the 10 charging tools, and no other, say they spend credits; text_to_speech gives the text's size in UTF-8 bytes
 # (never the text) or says it could not read it; create_voice_clone, and no other, gives the voice line.
 def fishaudio_question():
@@ -321,8 +340,8 @@ def fishaudio_docs():
     for f in ["docs/connectors.md", "README.md", ".claude-plugin/marketplace.json", "docs/stories/K15-fishaudio.md", "CHANGELOG.md"]:
         if re.search(r"\bsk_[a-z]+_|\b[0-9a-f]{32}\b", text(f)): fail(c, f"{f}: holds a key-shaped string")
 
-for check in [fishaudio_valid, fishaudio_remote_only, fishaudio_read_list, fishaudio_hook_asks, fishaudio_question,
-              fishaudio_hostile_input, fishaudio_skill, fishaudio_docs]:
+for check in [fishaudio_valid, fishaudio_remote_only, fishaudio_read_list, fishaudio_hook_asks, fishaudio_hook_system_bash,
+              fishaudio_question, fishaudio_hostile_input, fishaudio_skill, fishaudio_docs]:
     try: check()
     except Exception as e: fail(check.__name__, f"the check itself failed: {type(e).__name__}: {e}")
 for b in bad: print("FAIL: " + b)

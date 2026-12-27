@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.14.1
+
+- `fishaudio` plugin 0.1.1: the ask-first hook works under macOS's own bash 3.2. An apostrophe in a comment stopped that
+  bash from reading the script, so the hook failed and blocked every Fish Audio call. What it asks about, refuses and
+  lets through is unchanged. `tests/fishaudio.sh` now also runs the hook under `/bin/bash`. Unchanged: the `elevenlabs`
+  plugin (K16), the `ade` plugin with its `shot` skill, the `desktop` plugin (K14, K14b), the connector plugins
+  `clickup`, `jira`, `linear`, `orgo` and `google-drive`, and the `guard` plugin with its recipes (ready `clickup`,
+  `jira`, `linear` and `google-drive`; held `github`, `gmail`, `slack`, `discord`, `outlook` and `teams`).
+
 ## 0.14.0
 
 - `elevenlabs` plugin 0.1.0 (K16): ElevenLabs' own hosted MCP server (`https://api.elevenlabs.io/v1/mcp`), an
