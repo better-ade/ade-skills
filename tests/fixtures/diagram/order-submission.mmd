@@ -1,0 +1,6 @@
+flowchart TD
+  U[Customer] -->|submit order| API[Order API]
+  API --> V{Valid?}
+  V -->|yes| DB[(Orders DB)]
+  V -->|no| E[Reject + notify]
+  DB --> Q[[Fulfillment queue]]

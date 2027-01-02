@@ -1,0 +1,1 @@
+{ "name": "diagram", "description": "Draft a spec from a Mermaid flowchart file with ade-diagram: offline, no model, never replaces a file.", "version": "0.1.0", "keywords": ["document"] }

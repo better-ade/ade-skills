@@ -25,6 +25,7 @@ at [ade.ardata.tech](https://ade.ardata.tech/).
 | `elevenlabs` | ElevenLabs' own hosted MCP server (speech, transcripts, sound effects, music, images, video, voice design, flows, voice agents); the owner signs in through `/mcp` and picks the workspace; a hook asks before every tool, reads too until its read list is filled, and says it may spend credits or change a live agent |
 | `google-drive` | The claude.ai Google Drive connector you already have, no server of its own: search and read files; with the guard on, creating, updating, copying, sharing, trashing and requesting access ask each time |
 | `desktop` | Run and drive one desktop app for a test or an automation with `desk`: launch, read its window, click, key, type, capture that window as proof, stop; only the app it launched, every command asks |
+| `diagram` | Draft a spec from a Mermaid flowchart file with `spec-diagram` (ade-diagram v0.3.0, shipped inside; offline, no model; needs Node 20 or later): `<name>.spec-prompt.md` beside the diagram, never replacing a file |
 | `guard` | The connector recipes (`plugins/guard/connectors/<service>.json`) that the guard reads, and that `ade connect` reads (ade-cli story A16); and the guard's hook over their tools and `gh` and `git` (story K6; docs/connectors.md, "The guard (K6)") |
 
 ## Install
@@ -44,13 +45,15 @@ at [ade.ardata.tech](https://ade.ardata.tech/).
 /plugin install elevenlabs@ade-skills
 /plugin install google-drive@ade-skills
 /plugin install desktop@ade-skills
+/plugin install diagram@ade-skills
 /plugin install guard@ade-skills
 ```
 
 Or, in a project, `ade skills add <plugin>` ([ade-cli](https://github.com/better-ade/ade-cli)) adds the marketplace
 once and installs the plugin at project scope. It checks the name against this repo at the tag it pins (ade 0.2.18: v0.11.0,
-which has every plugin above but `fishaudio`, `elevenlabs` and `desktop`; ade 0.2.25, the latest, still pins v0.11.0). For a plugin the
-pin lacks, name a tag that has it: `ADE_SKILLS_REF=<tag> ade skills add desktop`, such as v0.14.1, the latest release.
+which has every plugin above but `fishaudio`, `elevenlabs`, `desktop` and `diagram`; ade 0.2.25, the latest, still pins v0.11.0). For a plugin the
+pin lacks, name a tag that has it: `ADE_SKILLS_REF=<tag> ade skills add desktop`, such as v0.14.1, the latest release. `diagram` is
+not in a release yet.
 
 The connector plugins (`clickup`, `jira`, `linear`, `orgo`, `fishaudio`, `elevenlabs`) hold no credential: each owner
 signs in themselves through `/mcp`. [docs/connectors.md](docs/connectors.md) gives each server's address, sign-in,
@@ -87,4 +90,5 @@ server only, its read list, the hook's question run on made-up and hostile tool 
 checks (`tests/fishaudio.sh`: the same, and the credits line and the text's byte count in the question), the
 ElevenLabs connector's checks (`tests/elevenlabs.sh`: the remote server only, its empty read list, every tool's
 question with the credits-and-live-agent line, hostile input), the connector recipes (`tests/recipes.sh`), the guard's
-hook (`tests/guard.sh`), the desktop plugin's `desk` against stubbed OS tools (`tests/desktop.sh`), and a gitleaks scan.
+hook (`tests/guard.sh`), the desktop plugin's `desk` against stubbed OS tools (`tests/desktop.sh`), the diagram plugin's
+`spec-diagram` on sample and hostile diagrams, with its vendored converter pinned (`tests/diagram.sh`), and a gitleaks scan.
