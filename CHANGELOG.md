@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+- `diagram` plugin 0.1.0 (K20): a `spec-diagram` skill and command that turn a Mermaid flowchart file (`.mmd`,
+  `.mermaid`) into `<name>.spec-prompt.md` beside it, never replacing a file. The converter is ade-diagram v0.3.0's,
+  shipped inside the plugin without its drawing canvas: offline, no model, nothing installed. It offers `bmad-spec` and
+  does not start it. Unchanged: the `ade` plugin with its `shot` skill, the `desktop` plugin (K14, K14b), the
+  `elevenlabs` plugin (K16), the `fishaudio` plugin (K15), the connector plugins `clickup`, `jira`, `linear`, `orgo` and
+  `google-drive`, and the `guard` plugin with its recipes.
+
 ## 0.14.1
 
 - `fishaudio` plugin 0.1.1: the ask-first hook works under macOS's own bash 3.2. An apostrophe in a comment stopped that

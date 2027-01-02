@@ -1,0 +1,63 @@
+#!/usr/bin/env node
+// spec-diagram <file.mmd|file.mermaid>: write <name>.spec-prompt.md beside the diagram with the vendored ade-diagram
+// converter. Never replaces a file. Prints the path written, or why nothing was written; never diagram text.
+// No static import or require: Node must load this the same way whatever package.json sits above the plugin.
+(async () => {
+  const fs = (await import("node:fs")).default;
+  const path = (await import("node:path")).default;
+  const { pathToFileURL } = await import("node:url");
+  const MAX_NAMES = 100; // as ade-terminal's src/lib/specPrompt.ts
+
+  class Refused extends Error {}
+  const refuse = (why) => { throw new Refused(why); };
+
+  function read(file, limit) {
+    let stat;
+    try { stat = fs.statSync(file); } catch (e) { refuse(e.code === "ENOENT" ? `no such file: ${file}` : `could not read ${file} (${e.code})`); }
+    if (!stat.isFile()) refuse(`not a file: ${file}`);
+    if (stat.size > limit + 3) refuse(`The diagram is over ${limit} bytes.`); // 3: a byte order mark
+    let bytes;
+    try { bytes = fs.readFileSync(file); } catch (e) { refuse(`could not read ${file} (${e.code})`); }
+    try { return new TextDecoder("utf-8", { fatal: true }).decode(bytes); } catch { refuse(`not valid UTF-8: ${file}`); }
+  }
+
+  /** Create the first free name in one step ("wx": a file or a link already there is never opened). */
+  function write(base, prompt) {
+    for (let n = 1; n <= MAX_NAMES; n++) {
+      const to = `${base}${n === 1 ? "" : `-${n}`}.md`;
+      let fd;
+      try { fd = fs.openSync(to, "wx"); } catch (e) {
+        if (e.code === "EEXIST") continue;
+        refuse(`could not write ${to} (${e.code})`);
+      }
+      try {
+        fs.writeFileSync(fd, prompt);
+        fs.closeSync(fd);
+      } catch (e) {
+        try { fs.closeSync(fd); } catch {}
+        try { fs.unlinkSync(to); } catch {} // ours: this call created it
+        refuse(`could not write ${to} (${e.code})`);
+      }
+      return to;
+    }
+    refuse(`${MAX_NAMES} spec prompts for this diagram already exist`);
+  }
+
+  try {
+    const args = process.argv.slice(2);
+    if (args.length !== 1) refuse("usage: spec-diagram <file.mmd>");
+    const [file] = args;
+    const ext = /\.(mmd|mermaid)$/i;
+    if (!ext.test(file)) refuse(`not a .mmd or .mermaid file: ${file}`);
+    const self = fs.realpathSync(process.argv[1]);
+    const vendored = path.join(path.dirname(self), "..", "vendor", "ade-diagram", "dist", "index.js");
+    const { convert, LIMITS } = await import(pathToFileURL(vendored).href);
+    const { prompt, error } = convert(read(file, LIMITS.bytes));
+    if (error) refuse(error.line ? `Line ${error.line}: ${error.message}` : error.message);
+    console.log(write(`${file.replace(ext, "")}.spec-prompt`, prompt));
+  } catch (e) {
+    // An unexpected error's text could quote the diagram, so only its kind is shown.
+    process.stderr.write(`spec-diagram: ${e instanceof Refused ? e.message : `failed (${e?.code ?? e?.name})`}\n`);
+    process.exitCode = 1;
+  }
+})();
